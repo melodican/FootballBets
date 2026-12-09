@@ -1,0 +1,151 @@
+"""The notification engine — what Oracle loops on Glen's Mac.
+
+Two jobs, both built from pieces the rest of the package already provides:
+
+* **Morning** — build the "Watch These Games" shortlist and hand back the
+  Telegram message *and* the list of games to watch in play (with their
+  API-Football ids and which side is the favourite).
+
+* **Watch** — on each pass, poll the live stats of the watch games and return
+  only the reads worth pushing (the favourite battering them, a green-up window,
+  a broken setup). Dedupe so Glen isn't pinged the same thing every minute.
+
+Everything here is pure except two thin seams — ``fetch_live`` (a callable that
+returns a ``LiveStats`` for a fixture id) and ``send`` (a callable that pushes a
+string) — so the whole engine is testable offline with no network.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Callable, Dict, List, Optional
+
+from . import inplay, shortlist
+from .inplay import LiveRead, LiveStats
+from .shortlist import Fixture, ShortlistItem
+
+
+@dataclass
+class WatchTarget:
+    fixture_id: int
+    favourite: str
+    underdog: str
+    fav_is_home: bool
+    match: str
+    country: str
+    angle: str = ""
+    score: float = 0.0
+    cover_margin: int = 2
+
+
+def watch_targets(fixtures: List[Fixture], min_score: float = 55.0,
+                  top: int = 12) -> List[WatchTarget]:
+    """Pick the shortlist games we can actually watch in play.
+
+    Needs a clear favourite and an API id. ``min_score`` keeps the live poll
+    focused on the games most likely to produce the book's setup.
+    """
+    items = shortlist.build_shortlist(fixtures, min_score=min_score)[:top]
+    targets: List[WatchTarget] = []
+    for it in items:
+        fx = it.fixture
+        if not it.favourite or fx.fixture_id is None:
+            continue
+        fav_is_home = it.favourite == fx.home.name
+        underdog = fx.away.name if fav_is_home else fx.home.name
+        targets.append(WatchTarget(
+            fixture_id=fx.fixture_id, favourite=it.favourite, underdog=underdog,
+            fav_is_home=fav_is_home, match=it.match, country=fx.country,
+            angle=it.angle, score=it.score,
+        ))
+    return targets
+
+
+def morning_message(fixtures: List[Fixture], top: int = 8,
+                    min_score: float = 0.0) -> str:
+    """The Telegram 'Watch These Games' push (thin wrapper, kept here for Oracle)."""
+    return shortlist.format_telegram(fixtures, top=top, min_score=min_score)
+
+
+def read_target(target: WatchTarget, stats: LiveStats) -> LiveRead:
+    """Assess one watch game's live snapshot, tagged with its shortlist context."""
+    read = inplay.assess_live(
+        target.favourite, target.underdog, target.fav_is_home, stats,
+        cover_margin=target.cover_margin,
+    )
+    read.match = target.match
+    return read
+
+
+# What counts as "the same alert" so we don't repeat it every pass.
+def _alert_key(target: WatchTarget, read: LiveRead) -> str:
+    return f"{target.fixture_id}:{read.state}:{read.score}"
+
+
+@dataclass
+class WatchState:
+    """Carried between passes so each alert fires once per change."""
+    sent: Dict[str, bool] = field(default_factory=dict)
+
+
+@dataclass
+class WatchResult:
+    reads: List[LiveRead]              # alertable reads this pass (new only)
+    all_reads: List[LiveRead]         # every read this pass (for logging)
+    messages: List[str]               # telegram strings for the new alerts
+
+
+def watch_pass(targets: List[WatchTarget],
+               fetch_live: Callable[[WatchTarget], Optional[LiveStats]],
+               state: Optional[WatchState] = None) -> WatchResult:
+    """One sweep over the watch games. Returns the *new* alerts to push.
+
+    ``fetch_live(target)`` returns a ``LiveStats`` or ``None`` (game not in play
+    / no data yet). ``state`` dedupes: pass the same object across calls and each
+    distinct alert goes out once.
+    """
+    state = state or WatchState()
+    new_reads: List[LiveRead] = []
+    all_reads: List[LiveRead] = []
+    messages: List[str] = []
+
+    for target in targets:
+        stats = None
+        try:
+            stats = fetch_live(target)
+        except Exception:
+            stats = None
+        if stats is None:
+            continue
+        read = read_target(target, stats)
+        all_reads.append(read)
+        if not read.should_alert:
+            continue
+        key = _alert_key(target, read)
+        if state.sent.get(key):
+            continue
+        state.sent[key] = True
+        new_reads.append(read)
+        messages.append(read.telegram)
+
+    return WatchResult(reads=new_reads, all_reads=all_reads, messages=messages)
+
+
+# --- live glue (uses the API-Football client; runs on Glen's Mac) ------------
+
+def live_fetcher(client) -> Callable[[WatchTarget], Optional[LiveStats]]:
+    """A ``fetch_live`` backed by the API-Football client."""
+    def fetch(target: WatchTarget) -> Optional[LiveStats]:
+        return client.live_stats(target.fixture_id)
+    return fetch
+
+
+def run_watch(targets: List[WatchTarget], client,
+              send: Optional[Callable[[str], None]] = None,
+              state: Optional[WatchState] = None) -> WatchResult:
+    """Live one-pass watch: poll via the client, push new alerts via ``send``."""
+    result = watch_pass(targets, live_fetcher(client), state=state)
+    if send:
+        for msg in result.messages:
+            send(msg)
+    return result

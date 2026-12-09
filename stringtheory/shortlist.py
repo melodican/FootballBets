@@ -56,6 +56,7 @@ class Fixture:
     away: TeamForm
     kickoff: str = ""                    # ISO time or "HH:MM"
     league_size: int = 20               # teams in the division (for gap scaling)
+    fixture_id: Optional[int] = None    # API-Football id, for the in-play poll
 
 
 def fixture_from_dict(d: dict) -> "Fixture":
@@ -71,6 +72,7 @@ def fixture_from_dict(d: dict) -> "Fixture":
         competition_type=d.get("competition_type", "league"),
         home=team(d.get("home", {})), away=team(d.get("away", {})),
         kickoff=d.get("kickoff", ""), league_size=d.get("league_size", 20),
+        fixture_id=d.get("fixture_id"),
     )
 
 

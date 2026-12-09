@@ -31,7 +31,8 @@ import json
 import sys
 from typing import Optional, Tuple
 
-from . import betfair, evaluate, geography, hedging, journal, numbers, positions, shortlist, staking
+from . import (betfair, evaluate, geography, hedging, inplay, journal, notify,
+               numbers, positions, runner, shortlist, staking)
 
 
 def _parse_pair(text: Optional[str]) -> Tuple[Optional[float], Optional[float]]:
@@ -201,6 +202,102 @@ def cmd_shortlist(args) -> int:
     return 0
 
 
+def _load_fixtures(args):
+    """Shared fixture loader for shortlist/morning/watch: live by date, else file."""
+    if getattr(args, "date", None):
+        from . import apifootball
+        try:
+            return apifootball.fixtures_for_date(args.date)
+        except Exception as exc:  # network blocked in dev container; runs on the Mac
+            print(f"Live fetch failed ({exc}). Falling back to --file.", file=sys.stderr)
+            return shortlist.load_fixtures_json(args.file)
+    return shortlist.load_fixtures_json(args.file)
+
+
+def cmd_morning(args) -> int:
+    """The morning push: Telegram shortlist + the games it'll watch in play."""
+    fixtures = _load_fixtures(args)
+    msg = runner.morning_message(fixtures, top=args.top, min_score=args.min_score)
+    targets = runner.watch_targets(fixtures, min_score=args.watch_min, top=args.watch_top)
+    if getattr(args, "json", False):
+        _emit_json({
+            "message": msg,
+            "watch": [{"fixture_id": t.fixture_id, "match": t.match,
+                       "favourite": t.favourite, "country": t.country,
+                       "score": t.score, "angle": t.angle} for t in targets],
+        })
+        return 0
+    print(msg)
+    if targets:
+        print("\nWatching in play:")
+        for t in targets:
+            fid = t.fixture_id if t.fixture_id is not None else "—"
+            print(f"  [{fid}] {t.match} ({t.country}) — fav {t.favourite}, watch {t.score:.0f}")
+    if getattr(args, "notify", False):
+        status = notify.send(msg)
+        print(f"\n[telegram] {'sent' if status['delivered'] else 'relay (set TELEGRAM_* to auto-send)'}",
+              file=sys.stderr)
+    return 0
+
+
+def _live_from_file(path):
+    """Build a fetch_live backed by a JSON map {fixture_id: live-stats-dict}."""
+    with open(path, encoding="utf-8") as fh:
+        raw = json.load(fh)
+    table = {int(k): v for k, v in raw.items()}
+
+    def fetch(target):
+        d = table.get(target.fixture_id)
+        return inplay.LiveStats(**d) if d else None
+    return fetch
+
+
+def cmd_watch(args) -> int:
+    """Poll the live watch games and push the reads worth acting on."""
+    import time
+    fixtures = _load_fixtures(args)
+    targets = runner.watch_targets(fixtures, min_score=args.watch_min, top=args.watch_top)
+    if not targets:
+        print("No watch targets (no on-method games with a clear favourite + id).")
+        return 0
+
+    if args.live_file:
+        fetch_live = _live_from_file(args.live_file)   # offline / dry run
+        client_send = None
+    else:
+        from . import apifootball
+        fetch_live = runner.live_fetcher(apifootball.Client())
+        client_send = notify.send if args.notify else None
+
+    state = runner.WatchState()
+    once = args.once or bool(args.live_file) or args.interval <= 0
+
+    def one_pass():
+        result = runner.watch_pass(targets, fetch_live, state=state)
+        for read in result.reads:
+            print(read.telegram)
+            print("-" * 40)
+            if client_send:
+                client_send(read.telegram)
+        if not result.reads and args.verbose:
+            for r in result.all_reads:
+                print(f"[quiet] {r.match}: {r.state} dom {r.dominance:.0f} ({r.score}, {r.minute}')")
+        return result
+
+    if once:
+        one_pass()
+        return 0
+    print(f"Watching {len(targets)} game(s) every {args.interval}s. Ctrl-C to stop.",
+          file=sys.stderr)
+    try:
+        while True:
+            one_pass()
+            time.sleep(args.interval)
+    except KeyboardInterrupt:
+        print("\nStopped.", file=sys.stderr)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="stringtheory", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -302,6 +399,31 @@ def build_parser() -> argparse.ArgumentParser:
     sl.add_argument("--json", action="store_true", help="Machine-readable output for agents")
     sl.add_argument("--telegram", action="store_true", help="Compact message for Telegram push")
     sl.set_defaults(func=cmd_shortlist)
+
+    mo = sub.add_parser("morning", help="Morning push: Telegram shortlist + the games to watch in play")
+    mo.add_argument("--date", help="YYYY-MM-DD for a live fetch (needs API_FOOTBALL_KEY)")
+    mo.add_argument("--file", default="data/fixtures_sample.json", help="Cached fixtures JSON")
+    mo.add_argument("--top", type=int, default=8, help="Games in the Telegram message")
+    mo.add_argument("--min-score", type=float, default=0.0, dest="min_score")
+    mo.add_argument("--watch-min", type=float, default=55.0, dest="watch_min",
+                    help="Min watch score to monitor a game in play")
+    mo.add_argument("--watch-top", type=int, default=12, dest="watch_top")
+    mo.add_argument("--notify", action="store_true", help="Push via Telegram (needs TELEGRAM_* env)")
+    mo.add_argument("--json", action="store_true")
+    mo.set_defaults(func=cmd_morning)
+
+    w = sub.add_parser("watch", help="Poll live watch-games and alert when the setup appears")
+    w.add_argument("--date", help="YYYY-MM-DD for live fetch of today's fixtures (targets)")
+    w.add_argument("--file", default="data/fixtures_sample.json", help="Cached fixtures JSON (targets)")
+    w.add_argument("--watch-min", type=float, default=55.0, dest="watch_min")
+    w.add_argument("--watch-top", type=int, default=12, dest="watch_top")
+    w.add_argument("--interval", type=int, default=60, help="Seconds between passes (<=0 = one pass)")
+    w.add_argument("--once", action="store_true", help="Single pass then exit")
+    w.add_argument("--live-file", dest="live_file",
+                   help="Offline dry run: JSON map {fixture_id: live-stats}")
+    w.add_argument("--notify", action="store_true", help="Push alerts via Telegram (needs TELEGRAM_* env)")
+    w.add_argument("--verbose", action="store_true", help="Also print quiet games")
+    w.set_defaults(func=cmd_watch)
 
     return p
 

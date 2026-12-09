@@ -58,6 +58,8 @@ All commands run from the repo root. Add `--json` for machine-readable output.
 | Need | Command |
 |---|---|
 | Daily watch list | `python -m stringtheory shortlist --date YYYY-MM-DD --json` |
+| Morning push + watch targets | `python -m stringtheory morning --date YYYY-MM-DD --notify` |
+| In-play alert loop (always-on) | `python -m stringtheory watch --date YYYY-MM-DD --interval 60 --notify` |
 | Is a price value? | `python -m stringtheory value --strike 70 --price 1.8` |
 | Stake sizing | `python -m stringtheory stake --bankroll 500 --frontline 10` |
 | Vet an entry (stake+value+exit+correlation) | `python -m stringtheory position --bankroll 1000 --match "..." --selection "Germany -1.5" --market "Asian Handicap" --price 2.26 --strike 60 --open "...|Germany|Match Odds"` |
@@ -127,12 +129,14 @@ piece, not to force it.
 
 1. **Now:** drive `shortlist` + `evaluate` + `stake`/`hedge`/`value`; keep the
    journal; run weekly `analyse`. (No live football until leagues return.)
-2. **Next:** stand up a small always-on fetcher (API-Football → cached JSON the
-   system reads) so the morning shortlist is one command.
-3. **Then:** wire Betfair Exchange **prices** (read-only) so `evaluate` can pull
-   the live price itself and alert when a value + jigsaw line up.
-4. **Later, only if proven:** assisted staking, then automation — with Glen
-   approving each step.
+2. **DONE — the notification engine.** `morning` pushes the shortlist + watch
+   targets; `watch` runs an always-on loop on the Mac Mini and fires an alert the
+   moment a favourite is battering them (🔥), a green-up window opens (🟢), or a
+   setup breaks (⚠️). See `docs/NOTIFICATION_ENGINE.md`. **Touches no money.**
+3. **Then:** wire Betfair Exchange **prices** (read-only) so the alert can carry
+   the live handicap price + a value check, not just the stats read.
+4. **Later, only if proven:** assisted staking (Bet Angel/Gruss Excel), then
+   automation — with Glen approving each step, on tiny stakes first.
 
 Oracle's north star: **be the disciplined partner Glen is when he's at his
 best**, every single day, especially on the days he isn't.
