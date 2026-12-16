@@ -1,10 +1,18 @@
 """The campaign ledger — your bankroll, your unit, and the staking ceiling.
 
 This is what turns "a few good bets" into a business. It holds one running
-campaign: a starting bankroll, the current bankroll, the unit (a % of the
-current roll, the Golden Equation way), and a HARD CAP no single bet may cross —
-the guardrail that would have stopped the all-in Liverpool and Bayern bets before
-they were ever placed.
+campaign: a starting bankroll, the current bankroll, the working stake (a % of
+the current roll), and a HARD CAP no single bet may cross — the guardrail that
+would have stopped the all-in Liverpool and Bayern bets before they were ever
+placed.
+
+Glen runs a deliberately aggressive flat model: 10% of the *live* roll per bet,
+nothing above it, until the roll clears £1,000 (then we revisit staking). Because
+the stake is a % of the current roll, it scales up as he wins (£30 at £300, £40
+at £400) and — the part that matters — shrinks in a drawdown instead of staying
+flat while the roll falls. The cap sits at the same 10%: its job is no longer to
+cap the *size* of a disciplined bet but to stop freelancing above the system (and
+to still catch the 100%-of-roll all-in that actually blew up the old account).
 
 State persists to ``data/campaign.json`` (personal, git-ignored). Oracle updates
 it after each settled bet so the unit scales with the roll.
@@ -19,8 +27,8 @@ from typing import Optional
 
 DEFAULT_PATH = "data/campaign.json"
 
-DEFAULT_UNIT_PCT = 0.01      # 1% of bankroll — the Golden Equation unit
-HARD_CAP_PCT = 0.05          # never stake more than 5% on one bet, ever
+DEFAULT_UNIT_PCT = 0.10      # 10% of the live roll — Glen's working stake
+HARD_CAP_PCT = 0.10          # never stake more than 10% on one bet (his rule to £1,000)
 
 
 @dataclass
@@ -55,8 +63,8 @@ class Campaign:
         if stake > self.max_stake:
             return ("🔴 BLOCK",
                     f"£{stake:.2f} is {pct:.0%} of your £{self.bankroll:.2f} roll — "
-                    f"over the {self.hard_cap_pct:.0%} ceiling (£{self.max_stake:.2f}). "
-                    f"This is the all-in mistake. Don't.")
+                    f"over your {self.hard_cap_pct:.0%} rule (£{self.max_stake:.2f}). "
+                    f"That's freelancing above the system. Don't.")
         if stake > self.unit * 1.5:
             return ("🟡 CAUTION",
                     f"£{stake:.2f} is {pct:.0%} of roll — above your £{self.unit:.2f} unit "
