@@ -19,7 +19,7 @@ import os
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from typing import Callable, Dict, List, Optional
+from typing import Callable, Dict, Iterable, List, Optional
 
 from .shortlist import Fixture, TeamForm
 from .inplay import LiveStats
@@ -209,12 +209,33 @@ def live_stats_from_raw(fixture_obj: dict, stats_raw: List[dict]) -> LiveStats:
     )
 
 
+def load_watched_leagues(path: str = "data/leagues.json") -> Optional[set]:
+    """Return the set of on-method league IDs to pull, or None if the config is
+    missing (meaning: no filter — fall back to every league in play)."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+        ids = {int(lg["id"]) for lg in data.get("leagues", []) if "id" in lg}
+        return ids or None
+    except (FileNotFoundError, ValueError, KeyError, TypeError):
+        return None
+
+
 def fixtures_for_date(date: str, client: Optional[Client] = None,
-                      season: Optional[int] = None) -> List[Fixture]:
-    """Live path: fetch fixtures + the standings for each league in play."""
+                      season: Optional[int] = None,
+                      leagues: Optional[Iterable[int]] = None) -> List[Fixture]:
+    """Live path: fetch fixtures + the standings for each league in play.
+
+    If ``leagues`` is given (a set/iterable of API-Football league IDs), only
+    fixtures in those leagues are kept and only their tables are fetched — so a
+    morning run costs ~1 + (leagues in play) requests instead of 100+.
+    """
     client = client or Client()
     raw = client.fixtures_by_date(date)
     season = season or int(date[:4])
+    if leagues is not None:
+        wanted = set(leagues)
+        raw = [fx for fx in raw if fx.get("league", {}).get("id") in wanted]
     standings: Dict[int, List[dict]] = {}
     for fx in raw:
         lid = fx.get("league", {}).get("id")

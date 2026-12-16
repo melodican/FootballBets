@@ -178,7 +178,8 @@ def cmd_shortlist(args) -> int:
     if args.date:
         from . import apifootball
         try:
-            fixtures = apifootball.fixtures_for_date(args.date)
+            fixtures = apifootball.fixtures_for_date(
+                args.date, leagues=apifootball.load_watched_leagues())
         except Exception as exc:  # network blocked here; runs on your machine
             # Warning must go to stderr so --json stdout stays valid JSON for the feed.
             print(f"Live fetch failed ({exc}). Falling back to --file if given.",
@@ -212,7 +213,8 @@ def _load_fixtures(args):
     if getattr(args, "date", None):
         from . import apifootball
         try:
-            return apifootball.fixtures_for_date(args.date)
+            return apifootball.fixtures_for_date(
+                args.date, leagues=apifootball.load_watched_leagues())
         except Exception as exc:  # network blocked in dev container; runs on the Mac
             print(f"Live fetch failed ({exc}). Falling back to --file.", file=sys.stderr)
             return shortlist.load_fixtures_json(args.file)

@@ -1,0 +1,22 @@
+{
+  "_comment": "Glen's on-method book: men's domestic top divisions only. The morning build pulls fixtures + tables for ONLY these leagues (API-Football league IDs), so a day's run costs a handful of requests, not 100+. Edit this list to add or drop a league — ids come from the /leagues endpoint.",
+  "leagues": [
+    { "id": 39,  "name": "Premier League",    "country": "England" },
+    { "id": 40,  "name": "Championship",       "country": "England" },
+    { "id": 41,  "name": "League One",         "country": "England" },
+    { "id": 42,  "name": "League Two",         "country": "England" },
+    { "id": 140, "name": "La Liga",            "country": "Spain" },
+    { "id": 135, "name": "Serie A",            "country": "Italy" },
+    { "id": 78,  "name": "Bundesliga",         "country": "Germany" },
+    { "id": 61,  "name": "Ligue 1",            "country": "France" },
+    { "id": 88,  "name": "Eredivisie",         "country": "Netherlands" },
+    { "id": 94,  "name": "Primeira Liga",      "country": "Portugal" },
+    { "id": 103, "name": "Eliteserien",        "country": "Norway" },
+    { "id": 113, "name": "Allsvenskan",        "country": "Sweden" },
+    { "id": 119, "name": "Superliga",          "country": "Denmark" },
+    { "id": 207, "name": "Super League",       "country": "Switzerland" },
+    { "id": 144, "name": "Jupiler Pro League", "country": "Belgium" },
+    { "id": 179, "name": "Premiership",        "country": "Scotland" },
+    { "id": 98,  "name": "J1 League",          "country": "Japan" }
+  ]
+}
