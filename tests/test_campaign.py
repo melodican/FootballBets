@@ -3,7 +3,7 @@
 import os
 import tempfile
 
-from stringtheory.campaign import Campaign
+from stringtheory.campaign import Campaign, banded_stake
 
 
 def test_unit_and_cap_scale_with_bankroll():
@@ -48,3 +48,52 @@ def test_profit_tracks_from_start():
     assert c.profit == 0.0
     c.record(45)
     assert c.profit == 45.0
+
+
+def test_banded_stake_steps_per_100():
+    assert banded_stake(301, 0.10) == 30.0     # anywhere in the £300s -> £30
+    assert banded_stake(399, 0.10) == 30.0
+    assert banded_stake(400, 0.10) == 40.0     # cross £400 -> £40
+    assert banded_stake(450, 0.10) == 40.0     # stays £40 through the band
+    assert banded_stake(1000, 0.10) == 100.0
+
+
+def test_band_stake_steps_down_on_drawdown():
+    c = Campaign(bankroll=450, unit_pct=0.10, hard_cap_pct=0.10)
+    assert c.unit == 40.0
+    c.record(-40)                      # 450 -> 410, still the £400s
+    assert c.unit == 40.0
+    c.record(-40)                      # 410 -> 370, back to the £300s
+    assert c.unit == 30.0              # stake steps DOWN — % never climbs over 10%
+
+
+def test_harvest_sweeps_profit_above_the_floor():
+    c = Campaign(start_bankroll=2000, bankroll=2000, unit_pct=0.10,
+                 hard_cap_pct=0.10, harvest_floor=2000)
+    assert c.unit == 200.0             # flat 10% of the floor
+    c.record(300, event="win", result="win")
+    assert c.bankroll == 2000.0        # float pinned back to the floor
+    assert c.ring_fenced == 300.0      # profit banked, out of play
+    assert c.profit == 300.0
+
+
+def test_harvest_holds_stake_and_ceiling_below_the_floor():
+    c = Campaign(start_bankroll=2000, bankroll=2000, unit_pct=0.10,
+                 hard_cap_pct=0.10, harvest_floor=2000)
+    c.record(-200, result="loss")      # 2000 -> 1800, no sweep below the floor
+    assert c.bankroll == 1800.0
+    assert c.unit == 200.0             # keep staking £200 to climb back
+    level, _ = c.check_stake(200)      # holding the flat stake is by design, not a breach
+    assert level.startswith("🟢")
+
+
+def test_record_appends_a_trade_to_the_log():
+    c = Campaign(bankroll=300, unit_pct=0.10, hard_cap_pct=0.10)
+    entry = c.record(19.80, event="Forest U21 v Real Sociedad U21",
+                     market="Over 0.5 Goals", bucket="U21-cup", odds=1.66,
+                     stake=30, result="win", date="2026-12-16")
+    assert c.trades == 1
+    assert len(c.log) == 1
+    assert entry["n"] == 1
+    assert entry["result"] == "win"
+    assert entry["roll_after"] == 319.80
