@@ -1,0 +1,19 @@
+[
+  {
+    "_how": "MANUAL MODE — no API key needed. Copy this file to data/today.json, then for each game you fancy, fill one block from the league table (Flashscore, the league's own site, wherever). Delete the _how line. Then run:  ./scripts/build_today.sh   — it scores + ranks them into the app. Only these fields matter; everything is read straight off a league table row.",
+    "league_name": "Premier League",
+    "country": "England",
+    "kickoff": "15:00",
+    "league_size": 20,
+    "home": { "name": "Man City",     "rank": 1,  "played": 16, "goals_for": 42, "goals_against": 14, "form": "WWWWD" },
+    "away": { "name": "Sheffield Utd", "rank": 20, "played": 16, "goals_for": 12, "goals_against": 38, "form": "LLLDL" }
+  },
+  {
+    "league_name": "Eliteserien",
+    "country": "Norway",
+    "kickoff": "18:00",
+    "league_size": 16,
+    "home": { "name": "Bodo/Glimt", "rank": 1,  "played": 24, "goals_for": 61, "goals_against": 20, "form": "WWWWD" },
+    "away": { "name": "Sandefjord", "rank": 14, "played": 24, "goals_for": 25, "goals_against": 50, "form": "LWLLL" }
+  }
+]

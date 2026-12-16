@@ -8,7 +8,31 @@ names no stakes. The read happens in-play, on your terms.
 day. On the Mac Mini it looks for a live `shortlist.json` sitting next to it and
 uses that instead, so each morning's real games appear automatically.
 
-## Run it on the Mac Mini
+## Manual mode — no API key, no cost
+
+The quickest way to run the app for real, while you decide on a paid data plan:
+**you jot down the day's standout mismatches, the toolkit scores and ranks them.**
+
+```bash
+# once: start your own daily file from the template
+cp data/today.template.json data/today.json
+
+# each morning: edit data/today.json with the games you fancy, then:
+./scripts/build_today.sh          # scores + ranks them -> webapp/shortlist.json
+```
+
+For each game you add one block, read straight off a league table (Flashscore,
+the league's own site): both teams' **position, games played, goals for/against,
+and last-5 form**. The scorer does the rest — the Top-vs-Whipping-Boys read, the
+expected-goals and form checks, the ranking — and drops it into the same app.
+`data/today.json` is git-ignored (it's your working file). Run `build_today.sh`
+with no `today.json` and it scores the template so you can see it work.
+
+This needs no API key and never goes online. When you're ready to automate it
+with live data, add an API-Football **Pro** key (see below) and the morning job
+takes over — same app, same scoring, no more typing.
+
+## Run it on the Mac Mini (automatic, with an API key)
 
 Serve this folder and refresh the shortlist every morning.
 

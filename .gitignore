@@ -18,3 +18,4 @@ docs/betting-book.txt
 .DS_Store
 data/campaign.json
 webapp/shortlist.json
+data/today.json
