@@ -16,3 +16,5 @@ docs/betting-book.txt
 
 # OS
 .DS_Store
+data/campaign.json
+webapp/shortlist.json

@@ -31,8 +31,8 @@ import json
 import sys
 from typing import Optional, Tuple
 
-from . import (betfair, evaluate, geography, hedging, inplay, journal, notify,
-               numbers, positions, runner, shortlist, staking)
+from . import (betfair, campaign as campaign_mod, evaluate, geography, hedging,
+               inplay, journal, notify, numbers, positions, runner, shortlist, staking)
 
 
 def _parse_pair(text: Optional[str]) -> Tuple[Optional[float], Optional[float]]:
@@ -298,6 +298,35 @@ def cmd_watch(args) -> int:
     return 0
 
 
+def cmd_campaign(args) -> int:
+    path = args.path
+    if args.action == "start":
+        c = campaign_mod.Campaign(
+            name=args.name, start_bankroll=args.bankroll, bankroll=args.bankroll,
+            unit_pct=args.unit / 100.0, hard_cap_pct=args.cap / 100.0,
+            ring_fenced=args.ring_fence,
+        )
+        c.save(path)
+        print("Campaign started.\n" + c.describe())
+        return 0
+
+    c = campaign_mod.Campaign.load(path)
+    if c is None:
+        print("No campaign yet. Run:  campaign start --bankroll 300", file=sys.stderr)
+        return 1
+
+    if args.action == "status":
+        print(c.describe())
+    elif args.action == "check":
+        level, msg = c.check_stake(args.stake)
+        print(f"{level} — {msg}")
+    elif args.action == "record":
+        c.record(args.pnl)
+        c.save(path)
+        print(f"Recorded £{args.pnl:+.2f}.\n" + c.describe())
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="stringtheory", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -424,6 +453,19 @@ def build_parser() -> argparse.ArgumentParser:
     w.add_argument("--notify", action="store_true", help="Push alerts via Telegram (needs TELEGRAM_* env)")
     w.add_argument("--verbose", action="store_true", help="Also print quiet games")
     w.set_defaults(func=cmd_watch)
+
+    cm = sub.add_parser("campaign", help="Bankroll, unit, and the hard staking ceiling")
+    cm.add_argument("action", choices=["start", "status", "check", "record"])
+    cm.add_argument("--bankroll", type=float, default=300.0, help="start: starting roll")
+    cm.add_argument("--name", default="Main")
+    cm.add_argument("--unit", type=float, default=1.0, help="start: unit %% of roll (default 1)")
+    cm.add_argument("--cap", type=float, default=5.0, help="start: hard ceiling %% (default 5)")
+    cm.add_argument("--ring-fence", type=float, default=0.0, dest="ring_fence",
+                    help="start: amount banked and kept out of play")
+    cm.add_argument("--stake", type=float, default=0.0, help="check: the stake to test")
+    cm.add_argument("--pnl", type=float, default=0.0, help="record: settled P/L to apply")
+    cm.add_argument("--path", default=campaign_mod.DEFAULT_PATH)
+    cm.set_defaults(func=cmd_campaign)
 
     return p
 

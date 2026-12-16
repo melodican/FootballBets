@@ -1,0 +1,209 @@
+<title>Watch These Games</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="A daily football trading watchlist for a phone. It shows the day's matches that fit the pre-match S.T.R.I.N.G method criteria, ranked by a fit score, each card naming the favourite, the kickoff time, the angle to trade and the reasons it qualified. A focused shortlist you keep an eye on in-play; selection only, it places no bets.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
+<style>
+  /* Layout: single-column card feed on a dark trading-desk ground; sticky date header, score-ranked match cards, a method-boundary footer. */
+  :root{
+    --bg:#f4f6f5; --surface:#ffffff; --surface-2:#eef1ef;
+    --fg:#13201a; --muted:#5d6b64; --faint:#8a988f;
+    --line:#dde3df;
+    --pitch:#1f8a4c; --pitch-ink:#126b39;
+    --elite:#1f8a4c; --strong:#c58a16; --playable:#5d6b64;
+    --chip:#e7f3ec; --chip-ink:#126b39;
+    --shadow:0 1px 2px rgba(19,32,26,.06),0 6px 18px rgba(19,32,26,.06);
+    --sans:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+    --display:"Space Grotesk","Inter",system-ui,sans-serif;
+  }
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
+    --bg:#0c110e; --surface:#141c17; --surface-2:#1b241e;
+    --fg:#e8efe9; --muted:#9db0a4; --faint:#6d7f74;
+    --line:#28332b;
+    --pitch:#35c172; --pitch-ink:#8fe6b3;
+    --elite:#35c172; --strong:#e6b74e; --playable:#9db0a4;
+    --chip:#13291d; --chip-ink:#8fe6b3;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
+    color-scheme:dark;
+  }}
+  :root[data-theme="dark"]{
+    --bg:#0c110e; --surface:#141c17; --surface-2:#1b241e;
+    --fg:#e8efe9; --muted:#9db0a4; --faint:#6d7f74;
+    --line:#28332b;
+    --pitch:#35c172; --pitch-ink:#8fe6b3;
+    --elite:#35c172; --strong:#e6b74e; --playable:#9db0a4;
+    --chip:#13291d; --chip-ink:#8fe6b3;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
+    color-scheme:dark;
+  }
+
+  *{box-sizing:border-box}
+  body{background:var(--bg);color:var(--fg);font-family:var(--sans);line-height:1.5;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:640px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 3rem}
+
+  body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--surface)}
+  header.bar{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;background:var(--surface);border-bottom:1px solid var(--line);
+    margin-left:calc(-1*max(16px,env(safe-area-inset-left,0px)));margin-right:calc(-1*max(16px,env(safe-area-inset-right,0px)));
+    padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:.85rem}
+  .bar-inner{max-width:640px;margin:0 auto;display:flex;align-items:baseline;justify-content:space-between;gap:.75rem}
+  .brand{font-family:var(--display);font-weight:700;font-size:1.05rem;letter-spacing:-.01em;display:flex;align-items:center;gap:.5rem}
+  .brand .dot{width:.6rem;height:.6rem;border-radius:50%;background:var(--pitch);box-shadow:0 0 0 4px var(--chip)}
+  .bar-date{font-size:.8rem;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right}
+  .bar-date b{display:block;color:var(--fg);font-weight:600}
+
+  .lead{padding-top:1.4rem}
+  .lead h1{font-family:var(--display);font-size:1.5rem;line-height:1.15;letter-spacing:-.02em;margin:.1rem 0 .3rem;text-wrap:balance}
+  .lead p{margin:0;color:var(--muted);font-size:.92rem}
+  .count{display:inline-flex;align-items:center;gap:.4rem;margin-top:.9rem;font-size:.78rem;font-weight:600;color:var(--chip-ink);background:var(--chip);border:1px solid color-mix(in srgb,var(--pitch) 22%,transparent);padding:.3rem .6rem;border-radius:999px;letter-spacing:.01em}
+
+  .feed{display:flex;flex-direction:column;gap:.85rem;margin-top:1.1rem}
+
+  .card{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);overflow:hidden}
+  .card::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--band,var(--playable))}
+  .card-body{padding:1rem 1.1rem 1.05rem 1.25rem}
+  .card-top{display:flex;align-items:flex-start;justify-content:space-between;gap:1rem}
+  .match{font-family:var(--display);font-weight:600;font-size:1.12rem;letter-spacing:-.01em;line-height:1.2;min-width:0}
+  .meta{margin-top:.35rem;font-size:.8rem;color:var(--muted);display:flex;flex-wrap:wrap;gap:.3rem .55rem;align-items:center}
+  .meta .ko{color:var(--fg);font-weight:600;font-variant-numeric:tabular-nums}
+  .meta .sep{color:var(--faint)}
+
+  .score{flex:0 0 auto;text-align:center;line-height:1}
+  .score .n{font-family:var(--display);font-weight:700;font-size:1.55rem;font-variant-numeric:tabular-nums;color:var(--band,var(--fg))}
+  .score .l{display:block;margin-top:.15rem;font-size:.6rem;letter-spacing:.09em;text-transform:uppercase;color:var(--faint);font-weight:600}
+
+  .fav{margin-top:.8rem;font-size:.82rem;color:var(--muted)}
+  .fav b{color:var(--fg)}
+  .angle{display:inline-block;margin-top:.7rem;font-size:.78rem;font-weight:600;color:var(--fg);background:var(--surface-2);border:1px solid var(--line);padding:.32rem .6rem;border-radius:8px}
+
+  .reasons{list-style:none;margin:.85rem 0 0;padding:0;display:flex;flex-direction:column;gap:.4rem}
+  .reasons li{position:relative;padding-left:1.4rem;font-size:.84rem;color:var(--fg)}
+  .reasons li::before{content:"";position:absolute;left:0;top:.46em;width:.62rem;height:.62rem;border-radius:50%;background:var(--chip);border:1.5px solid var(--pitch)}
+
+  .tier{display:flex;align-items:center;gap:.5rem;margin:1.4rem 0 .2rem;color:var(--faint);font-size:.72rem;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
+  .tier::after{content:"";height:1px;flex:1;background:var(--line)}
+
+  footer{margin-top:2rem;padding-top:1.2rem;border-top:1px solid var(--line);color:var(--muted);font-size:.8rem}
+  footer .note{display:flex;gap:.6rem;align-items:flex-start}
+  footer .note svg{flex:0 0 auto;margin-top:.1rem}
+  footer b{color:var(--fg)}
+  footer .src{margin-top:.8rem;font-size:.72rem;color:var(--faint);font-variant-numeric:tabular-nums}
+
+  .empty{margin-top:1.4rem;padding:1.4rem;border:1px dashed var(--line);border-radius:14px;color:var(--muted);text-align:center;font-size:.9rem}
+
+  button.theme{position:fixed;right:max(12px,env(safe-area-inset-right,0px));bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:20;
+    width:2.5rem;height:2.5rem;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--fg);box-shadow:var(--shadow);cursor:pointer;font-size:1rem}
+  @media (prefers-reduced-motion:no-preference){.card{transition:transform .12s ease}}
+</style>
+
+<header class="bar">
+  <div class="bar-inner">
+    <div class="brand"><span class="dot"></span> S.T.R.I.N.G Watch</div>
+    <div class="bar-date"><b id="dateBig">—</b><span id="dateSub"></span></div>
+  </div>
+</header>
+
+<div class="wrap">
+  <section class="lead">
+    <h1>Watch these games</h1>
+    <p>Today's matches that fit the pre-match criteria — ranked by how well they line up. Keep an eye on them; trade only what the method says in-play.</p>
+    <span class="count" id="count">—</span>
+  </section>
+
+  <main class="feed" id="feed"></main>
+
+  <footer>
+    <div class="note">
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="7" stroke="var(--pitch)" stroke-width="1.5"/><path d="M8 4.5v4M8 11h.01" stroke="var(--pitch)" stroke-width="1.5" stroke-linecap="round"/></svg>
+      <div>This is a <b>shortlist, not a tipsheet</b>. It flags where a dominant favourite meets a weak side in a league we trade — it places no bets and names no stakes. The read happens in-play, on your terms.</div>
+    </div>
+    <div class="src" id="src"></div>
+  </footer>
+</div>
+
+<button class="theme" id="themeBtn" title="Toggle theme" aria-label="Toggle light or dark">◐</button>
+
+<script>
+// Baked-in sample day so the page is complete at rest. On the Mac Mini, the runner writes
+// shortlist.json beside this file each morning and the fetch below replaces this.
+const SAMPLE = [
+  {"match":"Man City v Sheffield Utd","country":"England","league":"Premier League","kickoff":"15:00","score":86.9,"angle":"GOALS + back the favourite / lay the underdog + goals","favourite":"Man City","reasons":["Top vs Whipping Boys: Man City favoured (#1 v #20, gap 19)","~3.3 expected goals (2.6+0.7 for, 0.9/2.4 against)","Form: Man City WWWWW vs LLLDL"]},
+  {"match":"Bodo/Glimt v Sandefjord","country":"Norway","league":"Eliteserien","kickoff":"18:00","score":76.9,"angle":"GOALS + back the favourite / lay the underdog + goals","favourite":"Bodo/Glimt","reasons":["Top vs Whipping Boys: Bodo/Glimt favoured (#1 v #14, gap 13)","~3.3 expected goals (2.6+1.0 for, 0.9/2.1 against)","Form: Bodo/Glimt WWWWD vs LWLLL"]},
+  {"match":"Malmo FF v Halmstad","country":"Sweden","league":"Allsvenskan","kickoff":"17:00","score":75.4,"angle":"GOALS + back the favourite / lay the underdog + goals","favourite":"Malmo FF","reasons":["Top vs Whipping Boys: Malmo FF favoured (#2 v #15, gap 13)","~3.0 expected goals (2.2+0.8 for, 0.8/2.3 against)","Form: Malmo FF WWWDW vs LLDLL"]},
+  {"match":"Young Boys v Lausanne","country":"Switzerland","league":"Super League","kickoff":"16:30","score":58.6,"angle":"GOALS + back the favourite / lay the underdog + goals","favourite":"Young Boys","reasons":["Top vs Whipping Boys: Young Boys favoured (#3 v #9, gap 6)","~3.0 expected goals (2.0+1.1 for, 1.2/1.6 against)","Form: Young Boys WDWWL vs LDLWL"]},
+  {"match":"Kashima Antlers v Sanfrecce Hiroshima","country":"Japan","league":"J1 League","kickoff":"10:00","score":54.2,"angle":"GOALS + back the favourite / lay the underdog + goals","favourite":"Kashima Antlers","reasons":["Top vs Whipping Boys: Kashima Antlers favoured (#2 v #11, gap 9)","~2.8 expected goals (1.9+0.9 for, 1.1/1.7 against)","Form: Kashima Antlers WWDWW vs LDLLW"]}
+];
+
+const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+
+function band(score){
+  if(score>=75) return {key:'elite',label:'Elite',col:'var(--elite)'};
+  if(score>=60) return {key:'strong',label:'Strong',col:'var(--strong)'};
+  return {key:'playable',label:'On watch',col:'var(--playable)'};
+}
+
+function render(games, source){
+  const feed = document.getElementById('feed');
+  const now = new Date();
+  document.getElementById('dateBig').textContent = now.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'});
+  document.getElementById('dateSub').textContent = now.getFullYear();
+
+  if(!games || !games.length){
+    document.getElementById('count').textContent = 'No games today';
+    feed.innerHTML = '<div class="empty">Nothing clears the pre-match criteria today. A quiet day is a result — no forced trades.</div>';
+    document.getElementById('src').textContent = source;
+    return;
+  }
+
+  games = games.slice().sort((a,b)=>(b.score||0)-(a.score||0));
+  document.getElementById('count').textContent = games.length + (games.length===1?' game to watch':' games to watch');
+
+  let lastTier = null, html = '';
+  for(const g of games){
+    const b = band(g.score||0);
+    if(b.label !== lastTier){ html += `<div class="tier">${b.label}</div>`; lastTier = b.label; }
+    const reasons = (g.reasons||[]).map(r=>`<li>${esc(r)}</li>`).join('');
+    html += `
+      <article class="card" style="--band:${b.col}">
+        <div class="card-body">
+          <div class="card-top">
+            <div style="min-width:0">
+              <div class="match">${esc(g.match)}</div>
+              <div class="meta"><span class="ko">${esc(g.kickoff||'—')}</span><span class="sep">•</span>${esc(g.country||'')}<span class="sep">•</span>${esc(g.league||'')}</div>
+            </div>
+            <div class="score"><span class="n">${Math.round(g.score||0)}</span><span class="l">fit</span></div>
+          </div>
+          ${g.favourite?`<div class="fav">Favourite to dominate: <b>${esc(g.favourite)}</b></div>`:''}
+          ${g.angle?`<span class="angle">${esc(g.angle)}</span>`:''}
+          ${reasons?`<ul class="reasons">${reasons}</ul>`:''}
+        </div>
+      </article>`;
+  }
+  feed.innerHTML = html;
+  document.getElementById('src').textContent = source;
+}
+
+// Try the live feed the Mini writes; fall back to the baked-in sample day.
+(async function(){
+  try{
+    const res = await fetch('shortlist.json',{cache:'no-store'});
+    if(!res.ok) throw new Error('no feed');
+    const data = await res.json();
+    render(data, 'Live feed · shortlist.json');
+  }catch(e){
+    render(SAMPLE, 'Sample day (no live feed found) · generated by stringtheory shortlist --json');
+  }
+})();
+
+// Per-viewer theme toggle
+(function(){
+  const btn = document.getElementById('themeBtn'), root = document.documentElement;
+  let saved; try{ saved = localStorage.getItem('stw-theme'); }catch(e){}
+  if(saved) root.setAttribute('data-theme', saved);
+  btn.addEventListener('click',()=>{
+    const cur = root.getAttribute('data-theme');
+    const isDark = cur ? cur==='dark' : matchMedia('(prefers-color-scheme:dark)').matches;
+    const next = isDark?'light':'dark';
+    root.setAttribute('data-theme', next);
+    try{ localStorage.setItem('stw-theme', next); }catch(e){}
+  });
+})();
+</script>
