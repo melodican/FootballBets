@@ -48,6 +48,11 @@
   .lead p{margin:0;color:var(--muted);font-size:.92rem}
   .count{display:inline-flex;align-items:center;gap:.4rem;margin-top:.9rem;font-size:.78rem;font-weight:600;color:var(--chip-ink);background:var(--chip);border:1px solid color-mix(in srgb,var(--pitch) 22%,transparent);padding:.3rem .6rem;border-radius:999px;letter-spacing:.01em}
 
+  .banner{margin-top:1rem;display:flex;gap:.55rem;align-items:flex-start;padding:.7rem .85rem;border-radius:11px;
+    font-size:.82rem;line-height:1.35;color:#2a1d05;background:var(--strong);font-weight:500}
+  .banner b{font-weight:700}
+  .banner svg{flex:0 0 auto;margin-top:.1rem}
+
   .feed{display:flex;flex-direction:column;gap:.85rem;margin-top:1.1rem}
 
   .card{position:relative;background:var(--surface);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);overflow:hidden}
@@ -117,6 +122,11 @@
     <span class="count" id="count">—</span>
   </section>
 
+  <div class="banner" id="banner" hidden>
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 1.5 15 14H1L8 1.5Z" stroke="#2a1d05" stroke-width="1.4" stroke-linejoin="round"/><path d="M8 6.5v3M8 11.5h.01" stroke="#2a1d05" stroke-width="1.4" stroke-linecap="round"/></svg>
+    <span><b>Example matchday — not live.</b> These are a past day's real games, shown so you can see the app working. Once your Mini's feed is running, <b>tonight's</b> actual games appear here.</span>
+  </div>
+
   <main class="feed" id="feed"></main>
 
   <footer>
@@ -176,11 +186,19 @@ function formBlock(g){
   return `<div class="form">${row(g.home,g.home_form,favHome)}${row(g.away,g.away_form,favAway)}</div>`;
 }
 
-function render(games, source){
+function render(games, source, isSample){
   const feed = document.getElementById('feed');
-  const now = new Date();
-  document.getElementById('dateBig').textContent = now.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'});
-  document.getElementById('dateSub').textContent = now.getFullYear();
+  // The example (sample) data is a past matchday — label it clearly so it is
+  // never mistaken for tonight's live card.
+  document.getElementById('banner').hidden = !isSample;
+  if(isSample){
+    document.getElementById('dateBig').textContent = 'Example card';
+    document.getElementById('dateSub').textContent = 'not live';
+  }else{
+    const now = new Date();
+    document.getElementById('dateBig').textContent = now.toLocaleDateString(undefined,{weekday:'short',day:'numeric',month:'short'});
+    document.getElementById('dateSub').textContent = now.getFullYear();
+  }
 
   if(!games || !games.length){
     document.getElementById('count').textContent = 'No games today';
@@ -226,9 +244,9 @@ function render(games, source){
     const res = await fetch('shortlist.json',{cache:'no-store'});
     if(!res.ok) throw new Error('no feed');
     const data = await res.json();
-    render(data, 'Live feed · shortlist.json');
+    render(data, 'Live feed · shortlist.json', false);
   }catch(e){
-    render(SAMPLE, 'Example matchday (Sat 19 Dec, real data via football-data.org) · your live feed replaces this');
+    render(SAMPLE, 'Example matchday (Sat 19 Dec, real data via football-data.org) · your live feed replaces this', true);
   }
 })();
 
