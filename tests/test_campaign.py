@@ -91,7 +91,7 @@ def test_event_cap_blocks_a_full_second_unit():
     # The Napoli mistake: £30 already on the game, another full £30 reload.
     c = Campaign(bankroll=300, unit_pct=0.10, hard_cap_pct=0.10)
     assert c.unit == 30.0
-    assert c.max_event_stake == 45.0            # 1.5x the band stake
+    assert c.max_event_stake == 37.5            # 1.25x the band stake
     level, msg = c.check_stake(30, event="Napoli", event_exposure=30)
     assert level.startswith("🔴")
     assert "per-game" in msg
@@ -99,7 +99,7 @@ def test_event_cap_blocks_a_full_second_unit():
 
 def test_event_cap_allows_a_tapered_reload():
     c = Campaign(bankroll=300, unit_pct=0.10, hard_cap_pct=0.10)
-    level, _ = c.check_stake(15, event="Napoli", event_exposure=30)   # £45 total, add < base
+    level, _ = c.check_stake(7, event="Napoli", event_exposure=30)    # £37 total, small top-up
     assert level.startswith("🟢")
 
 
@@ -118,7 +118,7 @@ def test_single_bet_is_unaffected_by_the_event_cap():
 def test_event_cap_scales_with_the_band():
     c = Campaign(bankroll=283.41, unit_pct=0.10, hard_cap_pct=0.10)   # £200s band
     assert c.unit == 20.0
-    assert c.max_event_stake == 30.0            # 1.5 x £20
+    assert c.max_event_stake == 25.0            # 1.25 x £20
 
 
 def test_record_appends_a_trade_to_the_log():

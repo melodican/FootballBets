@@ -43,7 +43,7 @@ DEFAULT_PATH = "data/campaign.json"
 
 DEFAULT_UNIT_PCT = 0.10      # 10% of the roll — Glen's working stake
 HARD_CAP_PCT = 0.10          # never stake more than 10% on one bet (his rule to £1,000+)
-EVENT_CAP_UNITS = 1.5        # per-game ceiling = 1.5x the band stake: reload allowed, but it must taper
+EVENT_CAP_UNITS = 1.25       # per-game ceiling = 1.25x the band stake: base bet + a small (~quarter) reload
 BAND_SIZE = 100.0            # build-phase stake steps in £100 bands
 
 
@@ -100,8 +100,8 @@ class Campaign:
         """Most that may be at risk on ONE game across every ticket combined.
 
         A multiple of the band stake, so a reload is allowed but must be a
-        top-up, not a second full unit: at 1.5x, a full-unit base bet leaves
-        room for only half a unit more.
+        small top-up, not a second full unit: at 1.25x, a full-unit base bet
+        leaves room for only a quarter-unit more.
         """
         return round(self.event_cap_units * self.unit, 2)
 
@@ -215,6 +215,11 @@ class Campaign:
             f"  Hard cap:     £{self.max_stake:.2f}   ({self.hard_cap_pct:.0%} — NEVER cross)",
             f"  Per-game cap: £{self.max_event_stake:.2f}   ({self.event_cap_units:g}x stake — reloads must taper)",
         ]
+        non_method = round(sum(e["pnl"] for e in self.log
+                               if "non-method" in e.get("bucket", "").lower()), 2)
+        if non_method:
+            lines.append(f"  Method P&L:   £{self.profit - non_method:+.2f}   "
+                         f"(excl. £{non_method:+.2f} non-method leak)")
         if self.ring_fenced:
             lines.append(f"  Banked (safe): £{self.ring_fenced:.2f}")
         if self.log:
