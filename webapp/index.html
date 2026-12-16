@@ -16,17 +16,9 @@
     --display:"Space Grotesk","Inter",system-ui,sans-serif;
     color-scheme:dark;
   }
-  @media (prefers-color-scheme:light){:root:not([data-theme="dark"]){
-    --bg:#f4f6f5; --surface:#ffffff; --surface-2:#eef1ef;
-    --fg:#13201a; --muted:#5d6b64; --faint:#8a988f;
-    --line:#dde3df;
-    --pitch:#1f8a4c; --chip:#e7f3ec; --chip-ink:#126b39;
-    --elite:#1f8a4c; --strong:#c58a16; --playable:#5d6b64;
-    --win:#1f9a52; --draw:#b67f14; --loss:#cf4139;
-    --shadow:0 1px 2px rgba(19,32,26,.06),0 6px 18px rgba(19,32,26,.06);
-    color-scheme:light;
-  }}
-  :root[data-theme="light"]{
+  /* Light is opt-in only, via the toggle (a class we control). The host's own
+     light/dark appearance never flips this page — it stays dark by default. */
+  :root.light{
     --bg:#f4f6f5; --surface:#ffffff; --surface-2:#eef1ef;
     --fg:#13201a; --muted:#5d6b64; --faint:#8a988f;
     --line:#dde3df;
@@ -107,8 +99,9 @@
 </style>
 
 <script>
-  // Dark by default, even on a light phone. A saved choice wins. Runs before paint to avoid a flash.
-  (function(){var s;try{s=localStorage.getItem('stw-theme')}catch(e){}document.documentElement.setAttribute('data-theme',s||'dark')})();
+  // Dark by default, always. Light is opt-in via the toggle and remembered per device.
+  // Uses a class we own, so the host app's own light/dark theme can't flip this page.
+  (function(){var s;try{s=localStorage.getItem('stw-theme')}catch(e){}if(s==='light')document.documentElement.classList.add('light')})();
 </script>
 <header class="bar">
   <div class="bar-inner">
@@ -236,17 +229,12 @@ function render(games, source){
   }
 })();
 
-// Per-viewer theme toggle. Default is dark (dark-first CSS); a saved choice wins.
+// Theme toggle — dark is the default, light is opt-in and remembered per device.
 (function(){
   const btn = document.getElementById('themeBtn'), root = document.documentElement;
-  let saved; try{ saved = localStorage.getItem('stw-theme'); }catch(e){}
-  if(saved) root.setAttribute('data-theme', saved);
   btn.addEventListener('click',()=>{
-    const cur = root.getAttribute('data-theme');
-    const isLight = cur ? cur==='light' : matchMedia('(prefers-color-scheme:light)').matches;
-    const next = isLight?'dark':'light';
-    root.setAttribute('data-theme', next);
-    try{ localStorage.setItem('stw-theme', next); }catch(e){}
+    const isLight = root.classList.toggle('light');
+    try{ localStorage.setItem('stw-theme', isLight?'light':'dark'); }catch(e){}
   });
 })();
 </script>
