@@ -176,10 +176,8 @@ def cmd_position(args) -> int:
 
 def cmd_shortlist(args) -> int:
     if args.date:
-        from . import apifootball
         try:
-            fixtures = apifootball.fixtures_for_date(
-                args.date, leagues=apifootball.load_watched_leagues())
+            fixtures = _fetch_live(args.date, getattr(args, "source", "apifootball"))
         except Exception as exc:  # network blocked here; runs on your machine
             # Warning must go to stderr so --json stdout stays valid JSON for the feed.
             print(f"Live fetch failed ({exc}). Falling back to --file if given.",
@@ -208,13 +206,24 @@ def cmd_shortlist(args) -> int:
     return 0
 
 
+def _fetch_live(date, source="apifootball"):
+    """Fetch a day's fixtures + tables from the chosen free/paid data source.
+
+    'footballdata' -> football-data.org (free tier: the big leagues).
+    'apifootball'  -> API-Football (needs a plan with current-season access).
+    """
+    if source == "footballdata":
+        from . import footballdata
+        return footballdata.fixtures_for_date(date)
+    from . import apifootball
+    return apifootball.fixtures_for_date(date, leagues=apifootball.load_watched_leagues())
+
+
 def _load_fixtures(args):
     """Shared fixture loader for shortlist/morning/watch: live by date, else file."""
     if getattr(args, "date", None):
-        from . import apifootball
         try:
-            return apifootball.fixtures_for_date(
-                args.date, leagues=apifootball.load_watched_leagues())
+            return _fetch_live(args.date, getattr(args, "source", "apifootball"))
         except Exception as exc:  # network blocked in dev container; runs on the Mac
             print(f"Live fetch failed ({exc}). Falling back to --file.", file=sys.stderr)
             return shortlist.load_fixtures_json(args.file)
@@ -427,7 +436,10 @@ def build_parser() -> argparse.ArgumentParser:
     po.set_defaults(func=cmd_position)
 
     sl = sub.add_parser("shortlist", help="Daily 'Watch These Games' Top-vs-Whipping-Boys shortlist")
-    sl.add_argument("--date", help="YYYY-MM-DD for a live API-Football fetch (needs API_FOOTBALL_KEY)")
+    sl.add_argument("--date", help="YYYY-MM-DD for a live fetch")
+    sl.add_argument("--source", choices=["apifootball", "footballdata"], default="apifootball",
+                    help="Live data source: footballdata (free tier, big leagues, needs "
+                         "FOOTBALL_DATA_TOKEN) or apifootball (needs API_FOOTBALL_KEY)")
     sl.add_argument("--file", default="data/fixtures_sample.json", help="Cached/normalised fixtures JSON")
     sl.add_argument("--top", type=int, default=15)
     sl.add_argument("--min-score", type=float, default=0.0, dest="min_score")
@@ -437,7 +449,9 @@ def build_parser() -> argparse.ArgumentParser:
     sl.set_defaults(func=cmd_shortlist)
 
     mo = sub.add_parser("morning", help="Morning push: Telegram shortlist + the games to watch in play")
-    mo.add_argument("--date", help="YYYY-MM-DD for a live fetch (needs API_FOOTBALL_KEY)")
+    mo.add_argument("--date", help="YYYY-MM-DD for a live fetch")
+    mo.add_argument("--source", choices=["apifootball", "footballdata"], default="apifootball",
+                    help="Live data source: footballdata (free tier) or apifootball")
     mo.add_argument("--file", default="data/fixtures_sample.json", help="Cached fixtures JSON")
     mo.add_argument("--top", type=int, default=8, help="Games in the Telegram message")
     mo.add_argument("--min-score", type=float, default=0.0, dest="min_score")

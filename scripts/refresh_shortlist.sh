@@ -13,11 +13,25 @@ OUT="webapp/shortlist.json"
 TMP="$(mktemp)"
 TODAY="$(date +%F)"
 
-# Build today's shortlist. On the Mini with a live API key, --date pulls real
-# fixtures; here (and if the fetch fails) it falls back to the bundled sample set.
-# Warnings go to stderr, so stdout stays clean JSON.
-"$PY" -m stringtheory shortlist --json --date "$TODAY" > "$TMP" || \
-"$PY" -m stringtheory shortlist --json          > "$TMP" || true
+# Pick the data source by which token is set:
+#   FOOTBALL_DATA_TOKEN -> football-data.org (free tier, the big leagues)
+#   API_FOOTBALL_KEY    -> API-Football (needs current-season plan access)
+#   neither             -> the bundled sample set (so it still produces a page)
+SOURCE=""
+if [ -n "${FOOTBALL_DATA_TOKEN:-}" ]; then
+    SOURCE="--source footballdata"
+elif [ -n "${API_FOOTBALL_KEY:-}" ]; then
+    SOURCE="--source apifootball"
+fi
+
+# Build today's shortlist. --date pulls real fixtures; on any failure it falls
+# back to the sample set. Warnings go to stderr, so stdout stays clean JSON.
+if [ -n "$SOURCE" ]; then
+    "$PY" -m stringtheory shortlist --json --date "$TODAY" $SOURCE > "$TMP" || \
+    "$PY" -m stringtheory shortlist --json > "$TMP" || true
+else
+    "$PY" -m stringtheory shortlist --json > "$TMP" || true
+fi
 
 # Only replace the live feed if what we built is valid JSON — never serve a broken file.
 if "$PY" -c "import json,sys;n=len(json.load(open('$TMP')));print(n)" > /tmp/.stw_n 2>/dev/null; then

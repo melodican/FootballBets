@@ -32,7 +32,27 @@ This needs no API key and never goes online. When you're ready to automate it
 with live data, add an API-Football **Pro** key (see below) and the morning job
 takes over — same app, same scoring, no more typing.
 
-## Run it on the Mac Mini (automatic, with an API key)
+## Data sources (automatic feeds)
+
+The morning build can pull live data from either source. `refresh_shortlist.sh`
+picks automatically by which token is set in its environment:
+
+| Source | Token env var | Cost | Covers |
+|--------|---------------|------|--------|
+| **football-data.org** | `FOOTBALL_DATA_TOKEN` | **Free** | Premier League, Championship, La Liga, Serie A, Bundesliga, Ligue 1, Eredivisie, Primeira Liga |
+| **API-Football** | `API_FOOTBALL_KEY` | Paid (Pro, current season) | All 17 leagues in the book |
+
+So the free football-data token gets your English + big-European games flowing
+automatically today; the smaller leagues (Nordics, Swiss, Belgian, Scottish, J1,
+Leagues One/Two) you add by hand with [manual mode](#manual-mode--no-api-key-no-cost),
+or move everything to API-Football Pro later. Pick a source explicitly with
+`--source footballdata` / `--source apifootball` on the `shortlist` command.
+
+**Free token:** sign up at football-data.org, copy the token, and put it in the
+launchd plist below as `FOOTBALL_DATA_TOKEN` (not `API_FOOTBALL_KEY`). Everything
+else stays the same.
+
+## Run it on the Mac Mini (automatic, with a token)
 
 Serve this folder and refresh the shortlist every morning.
 
@@ -78,8 +98,10 @@ launchctl load ~/Library/LaunchAgents/com.glen.shortlist.plist
   </dict>
   <key>RunAtLoad</key><true/>
   <key>EnvironmentVariables</key><dict>
-    <!-- your API-Football key, so --date pulls real fixtures -->
-    <key>API_FOOTBALL_KEY</key><string>REPLACE_ME</string>
+    <!-- FREE: football-data.org token (big leagues). Use this one to start. -->
+    <key>FOOTBALL_DATA_TOKEN</key><string>REPLACE_ME</string>
+    <!-- OR, for all 17 leagues, an API-Football Pro key instead:
+    <key>API_FOOTBALL_KEY</key><string>REPLACE_ME</string> -->
   </dict>
   <key>StandardOutPath</key><string>/tmp/stringtheory-shortlist.log</string>
   <key>StandardErrorPath</key><string>/tmp/stringtheory-shortlist.err</string>
