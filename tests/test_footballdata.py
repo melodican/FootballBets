@@ -59,6 +59,34 @@ def test_missing_table_row_degrades_to_name_only():
     assert fx.league_size == 20                    # default when table empty
 
 
+def test_compute_form_from_results_most_recent_last():
+    # Three finished games for team 65; oldest first, newest last.
+    finished = [
+        {"status": "FINISHED", "utcDate": "2026-12-01T15:00:00Z",
+         "homeTeam": {"id": 65}, "awayTeam": {"id": 1},
+         "score": {"fullTime": {"home": 3, "away": 0}}},       # 65 win
+        {"status": "FINISHED", "utcDate": "2026-12-08T15:00:00Z",
+         "homeTeam": {"id": 2}, "awayTeam": {"id": 65},
+         "score": {"fullTime": {"home": 2, "away": 2}}},        # 65 draw
+        {"status": "FINISHED", "utcDate": "2026-12-15T15:00:00Z",
+         "homeTeam": {"id": 65}, "awayTeam": {"id": 3},
+         "score": {"fullTime": {"home": 0, "away": 1}}},        # 65 loss
+        {"status": "TIMED", "utcDate": "2026-12-20T15:00:00Z",   # not finished -> ignored
+         "homeTeam": {"id": 65}, "awayTeam": {"id": 4},
+         "score": {"fullTime": {"home": None, "away": None}}},
+    ]
+    form = fd.compute_form(finished)
+    assert form[65] == "WDL"          # most recent (loss) last
+    assert form[1] == "L" and form[2] == "D" and form[3] == "W"
+
+
+def test_derived_form_fills_when_standings_form_is_null():
+    rows = [dict(r, form=None) for r in STANDINGS_PL]   # free-tier: null form
+    fx = fd._fixture_from_match(MATCH_PL, {"PL": rows}, form_by_id={65: "WWWWD", 356: "LLLDL"})
+    assert fx.home.form == "WWWWD"
+    assert fx.away.form == "LLLDL"
+
+
 def test_normalised_fixture_scores_as_a_mismatch():
     # The whole point: a normalised fixture flows through the scorer and the
     # dominant side is picked as favourite.

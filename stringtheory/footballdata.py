@@ -30,7 +30,7 @@ try:  # local time for kickoff display; falls back to UTC if unavailable
 except Exception:  # pragma: no cover
     _LONDON = None
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from .shortlist import Fixture, TeamForm
 
@@ -87,10 +87,43 @@ class Client:
         return groups[0].get("table", []) if groups else []
 
     def matches(self, date: str, codes: Iterable[str]) -> List[dict]:
-        """Matches on a single day across the given competition codes."""
-        data = self.fetch("/matches", {"dateFrom": date, "dateTo": date,
+        """Matches on a single day across the given competition codes.
+
+        football-data's dateTo is EXCLUSIVE, so a single day is [date, date+1).
+        """
+        day = datetime.fromisoformat(date).date()
+        next_day = (day + timedelta(days=1)).isoformat()
+        data = self.fetch("/matches", {"dateFrom": date, "dateTo": next_day,
                                         "competitions": ",".join(codes)})
         return data.get("matches", [])
+
+    def finished_matches(self, date: str, codes: Iterable[str],
+                         days_back: int = 50) -> List[dict]:
+        """Finished matches in the trailing window, for deriving recent form.
+
+        The free tier returns null form in standings, so we compute it from
+        results — and caps any match query at a 10-day span, so we page back in
+        10-day windows (one request each, all competitions at once) and merge.
+        """
+        codes = list(codes)
+        if not codes:
+            return []
+        comp = ",".join(codes)
+        end = datetime.fromisoformat(date).date()
+        start = end - timedelta(days=days_back)
+        out: List[dict] = []
+        win_start = start
+        while win_start < end:
+            win_end = min(win_start + timedelta(days=10), end)
+            try:
+                data = self.fetch("/matches", {
+                    "dateFrom": win_start.isoformat(), "dateTo": win_end.isoformat(),
+                    "competitions": comp, "status": "FINISHED"})
+                out.extend(data.get("matches", []))
+            except Exception:
+                pass  # a bad window shouldn't sink the others
+            win_start = win_end
+        return out
 
 
 # --- pure normalisers (unit-tested; no network) ---------------------------
@@ -110,6 +143,31 @@ def _kickoff(utc_date: str) -> str:
         return utc_date[11:16] if len(utc_date) >= 16 else ""
 
 
+def compute_form(finished: List[dict]) -> Dict[int, str]:
+    """team id -> last-5 form string (most recent last), from finished matches."""
+    hist: Dict[int, List[str]] = {}
+    for m in sorted(finished, key=lambda x: x.get("utcDate", "")):
+        if m.get("status") != "FINISHED":
+            continue
+        ft = (m.get("score", {}) or {}).get("fullTime", {}) or {}
+        hg, ag = ft.get("home"), ft.get("away")
+        if hg is None or ag is None:
+            continue
+        h = m.get("homeTeam", {}).get("id")
+        a = m.get("awayTeam", {}).get("id")
+        if h is None or a is None:
+            continue
+        if hg > ag:
+            hr, ar = "W", "L"
+        elif hg < ag:
+            hr, ar = "L", "W"
+        else:
+            hr = ar = "D"
+        hist.setdefault(h, []).append(hr)
+        hist.setdefault(a, []).append(ar)
+    return {tid: "".join(res[-5:]) for tid, res in hist.items()}
+
+
 def _team_from_row(row: dict) -> TeamForm:
     """Build a TeamForm from a standings table row."""
     team = row.get("team", {})
@@ -126,8 +184,14 @@ def _team_from_row(row: dict) -> TeamForm:
     )
 
 
-def _fixture_from_match(match: dict, tables: Dict[str, List[dict]]) -> Fixture:
-    """Build a Fixture from a match + the standings tables keyed by comp code."""
+def _fixture_from_match(match: dict, tables: Dict[str, List[dict]],
+                        form_by_id: Optional[Dict[int, str]] = None) -> Fixture:
+    """Build a Fixture from a match + the standings tables keyed by comp code.
+
+    ``form_by_id`` (team id -> 'WWDLW') fills recent form, since the free tier's
+    standings carry none.
+    """
+    form_by_id = form_by_id or {}
     comp = match.get("competition", {})
     code = comp.get("code", "")
     rows = tables.get(code, [])
@@ -136,10 +200,11 @@ def _fixture_from_match(match: dict, tables: Dict[str, List[dict]]) -> Fixture:
 
     def side(team: dict) -> TeamForm:
         row = by_id.get(team.get("id"))
-        if row:
-            return _team_from_row(row)
-        # No table row (e.g. promoted side missing) -> name only, scorer skips it.
-        return TeamForm(name=team.get("shortName") or team.get("name", "?"))
+        tf = _team_from_row(row) if row else TeamForm(
+            name=team.get("shortName") or team.get("name", "?"))
+        if not tf.form:                                # standings form is null on free tier
+            tf.form = form_by_id.get(team.get("id"), "")
+        return tf
 
     return Fixture(
         league_name=comp.get("name", "?"),
@@ -153,8 +218,9 @@ def _fixture_from_match(match: dict, tables: Dict[str, List[dict]]) -> Fixture:
     )
 
 
-def normalise(matches: List[dict], tables: Dict[str, List[dict]]) -> List[Fixture]:
-    return [_fixture_from_match(m, tables) for m in matches]
+def normalise(matches: List[dict], tables: Dict[str, List[dict]],
+              form_by_id: Optional[Dict[int, str]] = None) -> List[Fixture]:
+    return [_fixture_from_match(m, tables, form_by_id) for m in matches]
 
 
 # --- live path -------------------------------------------------------------
@@ -173,12 +239,17 @@ def fixtures_for_date(date: str, client: Optional[Client] = None,
         raise RuntimeError("FOOTBALL_DATA_TOKEN not set — get a free token at football-data.org")
     codes = list(codes) if codes is not None else list(DEFAULT_CODES)
     matches = client.matches(date, codes)
-    in_play = {m.get("competition", {}).get("code") for m in matches}
+    in_play = [c for c in codes if c in {m.get("competition", {}).get("code") for m in matches}]
     tables: Dict[str, List[dict]] = {}
-    for code in codes:
-        if code in in_play:
-            try:
-                tables[code] = client.standings(code)
-            except Exception:
-                tables[code] = []
-    return normalise(matches, tables)
+    for code in in_play:
+        try:
+            tables[code] = client.standings(code)
+        except Exception:
+            tables[code] = []
+    # Derive recent form from results (free-tier standings carry none).
+    form_by_id: Dict[int, str] = {}
+    try:
+        form_by_id = compute_form(client.finished_matches(date, in_play))
+    except Exception:
+        pass
+    return normalise(matches, tables, form_by_id)
