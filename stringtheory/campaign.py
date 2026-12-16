@@ -43,6 +43,7 @@ DEFAULT_PATH = "data/campaign.json"
 
 DEFAULT_UNIT_PCT = 0.10      # 10% of the roll — Glen's working stake
 HARD_CAP_PCT = 0.10          # never stake more than 10% on one bet (his rule to £1,000+)
+EVENT_CAP_UNITS = 1.5        # per-game ceiling = 1.5x the band stake: reload allowed, but it must taper
 BAND_SIZE = 100.0            # build-phase stake steps in £100 bands
 
 
@@ -66,6 +67,7 @@ class Campaign:
     hard_cap_pct: float = HARD_CAP_PCT
     ring_fenced: float = 0.0          # banked, out of play, never counted in staking
     harvest_floor: float = 0.0        # 0 = build phase; >0 = pin the float here and sweep profit
+    event_cap_units: float = EVENT_CAP_UNITS  # per-game ceiling = this x the band stake
     trades: int = 0
     log: list = field(default_factory=list)   # one dict per settled bet
 
@@ -94,17 +96,57 @@ class Campaign:
         return round(base * self.hard_cap_pct, 2)
 
     @property
+    def max_event_stake(self) -> float:
+        """Most that may be at risk on ONE game across every ticket combined.
+
+        A multiple of the band stake, so a reload is allowed but must be a
+        top-up, not a second full unit: at 1.5x, a full-unit base bet leaves
+        room for only half a unit more.
+        """
+        return round(self.event_cap_units * self.unit, 2)
+
+    @property
     def profit(self) -> float:
         """Total profit = current roll + everything banked, minus the start."""
         return round(self.bankroll + self.ring_fenced - self.start_bankroll, 2)
 
-    def check_stake(self, stake: float) -> tuple[str, str]:
+    def check_stake(self, stake: float, *, event: str = "",
+                    event_exposure: float = 0.0) -> tuple[str, str]:
         """Classify a proposed stake against the system.
 
         🟢 at the band/working stake, 🟡 above it but under the 10% ceiling,
         🔴 over the ceiling (freelancing above the system).
+
+        ``event_exposure`` is how much is ALREADY at risk on the same game (all
+        open tickets summed). When given, the stake is also checked against the
+        per-game ceiling — because same-game bets stack into one position, which
+        the per-bet cap alone can't see. This is the Napoli guardrail: £30 on
+        Over 2.5 + £30 on Lay-the-Draw is not two £30 bets, it's £60 on one game.
         """
         pct = stake / self.bankroll if self.bankroll else 1.0
+
+        # Per-GAME ceiling: correlated same-game tickets stack into one position.
+        # Reloading a game that looks destined is allowed — but the total is
+        # capped and the add must taper DOWN, never match the base bet.
+        total_on_event = round(event_exposure + stake, 2)
+        if event_exposure > 0.005:
+            where = event or "this game"
+            if total_on_event > self.max_event_stake + 0.005:
+                return ("🔴 BLOCK",
+                        f"£{stake:.2f} would put £{total_on_event:.2f} on {where} — over your "
+                        f"per-game ceiling of £{self.max_event_stake:.2f} "
+                        f"({self.event_cap_units:g}x your £{self.unit:.2f} stake). You've already "
+                        f"got £{event_exposure:.2f} on it; same-game bets stack into ONE position. "
+                        f"This is the Napoli mistake. Reload smaller, or not at all.")
+            if stake > event_exposure + 0.005:
+                return ("🟡 CAUTION",
+                        f"Reload of £{stake:.2f} is bigger than the £{event_exposure:.2f} already on "
+                        f"{where}. Reloads taper DOWN, not up — add less than your base bet.")
+            return ("🟢 OK",
+                    f"Reload £{stake:.2f} on {where} → £{total_on_event:.2f} total: within your "
+                    f"£{self.max_event_stake:.2f} per-game cap and smaller than the base. Disciplined.")
+
+        # Per-BET ceiling.
         if stake > self.max_stake + 0.005:
             return ("🔴 BLOCK",
                     f"£{stake:.2f} is {pct:.0%} of your £{self.bankroll:.2f} roll — "
@@ -171,6 +213,7 @@ class Campaign:
             f"  Bankroll:     £{self.bankroll:.2f}   ({self.profit:+.2f} total, {self.trades} bets)",
             f"  Band stake:   £{self.unit:.2f}   ({self.unit_pct:.0%} of £{self.band:.0f})",
             f"  Hard cap:     £{self.max_stake:.2f}   ({self.hard_cap_pct:.0%} — NEVER cross)",
+            f"  Per-game cap: £{self.max_event_stake:.2f}   ({self.event_cap_units:g}x stake — reloads must taper)",
         ]
         if self.ring_fenced:
             lines.append(f"  Banked (safe): £{self.ring_fenced:.2f}")

@@ -334,7 +334,8 @@ def cmd_campaign(args) -> int:
     if args.action == "status":
         print(c.describe())
     elif args.action == "check":
-        level, msg = c.check_stake(args.stake)
+        level, msg = c.check_stake(args.stake, event=args.event,
+                                   event_exposure=args.on_event)
         print(f"{level} — {msg}")
     elif args.action == "record":
         c.record(args.pnl)
@@ -479,11 +480,14 @@ def build_parser() -> argparse.ArgumentParser:
     cm.add_argument("action", choices=["start", "status", "check", "record"])
     cm.add_argument("--bankroll", type=float, default=300.0, help="start: starting roll")
     cm.add_argument("--name", default="Main")
-    cm.add_argument("--unit", type=float, default=1.0, help="start: unit %% of roll (default 1)")
-    cm.add_argument("--cap", type=float, default=5.0, help="start: hard ceiling %% (default 5)")
+    cm.add_argument("--unit", type=float, default=10.0, help="start: unit %% of roll (default 10)")
+    cm.add_argument("--cap", type=float, default=10.0, help="start: hard ceiling %% (default 10)")
     cm.add_argument("--ring-fence", type=float, default=0.0, dest="ring_fence",
                     help="start: amount banked and kept out of play")
     cm.add_argument("--stake", type=float, default=0.0, help="check: the stake to test")
+    cm.add_argument("--event", default="", help="check: the game, for the per-game cap")
+    cm.add_argument("--on-event", type=float, default=0.0, dest="on_event",
+                    help="check: amount already at risk on that game (for a reload)")
     cm.add_argument("--pnl", type=float, default=0.0, help="record: settled P/L to apply")
     cm.add_argument("--path", default=campaign_mod.DEFAULT_PATH)
     cm.set_defaults(func=cmd_campaign)

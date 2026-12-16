@@ -87,6 +87,40 @@ def test_harvest_holds_stake_and_ceiling_below_the_floor():
     assert level.startswith("🟢")
 
 
+def test_event_cap_blocks_a_full_second_unit():
+    # The Napoli mistake: £30 already on the game, another full £30 reload.
+    c = Campaign(bankroll=300, unit_pct=0.10, hard_cap_pct=0.10)
+    assert c.unit == 30.0
+    assert c.max_event_stake == 45.0            # 1.5x the band stake
+    level, msg = c.check_stake(30, event="Napoli", event_exposure=30)
+    assert level.startswith("🔴")
+    assert "per-game" in msg
+
+
+def test_event_cap_allows_a_tapered_reload():
+    c = Campaign(bankroll=300, unit_pct=0.10, hard_cap_pct=0.10)
+    level, _ = c.check_stake(15, event="Napoli", event_exposure=30)   # £45 total, add < base
+    assert level.startswith("🟢")
+
+
+def test_event_cap_warns_when_reload_not_smaller():
+    c = Campaign(bankroll=300, unit_pct=0.10, hard_cap_pct=0.10)
+    level, _ = c.check_stake(20, event="X", event_exposure=15)        # under cap, but add > base
+    assert level.startswith("🟡")
+
+
+def test_single_bet_is_unaffected_by_the_event_cap():
+    c = Campaign(bankroll=300, unit_pct=0.10, hard_cap_pct=0.10)
+    level, _ = c.check_stake(30, event="Napoli", event_exposure=0)    # first bet on the game
+    assert level.startswith("🟢")
+
+
+def test_event_cap_scales_with_the_band():
+    c = Campaign(bankroll=283.41, unit_pct=0.10, hard_cap_pct=0.10)   # £200s band
+    assert c.unit == 20.0
+    assert c.max_event_stake == 30.0            # 1.5 x £20
+
+
 def test_record_appends_a_trade_to_the_log():
     c = Campaign(bankroll=300, unit_pct=0.10, hard_cap_pct=0.10)
     entry = c.record(19.80, event="Forest U21 v Real Sociedad U21",
