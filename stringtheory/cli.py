@@ -180,7 +180,9 @@ def cmd_shortlist(args) -> int:
         try:
             fixtures = apifootball.fixtures_for_date(args.date)
         except Exception as exc:  # network blocked here; runs on your machine
-            print(f"Live fetch failed ({exc}). Falling back to --file if given.")
+            # Warning must go to stderr so --json stdout stays valid JSON for the feed.
+            print(f"Live fetch failed ({exc}). Falling back to --file if given.",
+                  file=sys.stderr)
             if not args.file:
                 return 1
             fixtures = shortlist.load_fixtures_json(args.file)
@@ -192,6 +194,9 @@ def cmd_shortlist(args) -> int:
             "match": it.match, "country": it.fixture.country,
             "league": it.fixture.league_name, "kickoff": it.fixture.kickoff,
             "score": it.score, "angle": it.angle, "favourite": it.favourite,
+            "home": it.fixture.home.name, "away": it.fixture.away.name,
+            "home_form": it.fixture.home.form[-5:].upper(),
+            "away_form": it.fixture.away.form[-5:].upper(),
             "reasons": it.reasons,
         } for it in items])
     elif getattr(args, "telegram", False):

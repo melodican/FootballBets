@@ -14,29 +14,61 @@ Serve this folder and refresh the shortlist every morning.
 
 ```bash
 # 1. From the repo root, write today's shortlist next to the page:
-python -m stringtheory shortlist --json > webapp/shortlist.json
+./scripts/refresh_shortlist.sh          # -> webapp/shortlist.json
 
 # 2. Serve the folder (any static server works):
-cd webapp && python -m http.server 8080
+cd webapp && python3 -m http.server 8080
 ```
 
 Open `http://<mini-ip>:8080/` on your phone (same Wi-Fi). The page fetches
 `shortlist.json` on load; if it isn't there yet, it falls back to the sample day
-and says so at the bottom.
+and says so at the bottom. The app is dark by default; the ◐ button toggles light.
 
-## Refresh it automatically each morning
+`refresh_shortlist.sh` only replaces the live feed when it builds valid JSON, so a
+bad morning (a failed fetch) leaves yesterday's list in place rather than a broken page.
 
-Add one line so the shortlist regenerates before you wake up. With the
-notification engine's launchd setup already in place, the simplest route is a
-`cron`/launchd entry (adjust paths):
+## Refresh it automatically from 8am
+
+One launchd agent regenerates the shortlist every morning at 08:00. Save as
+`~/Library/LaunchAgents/com.glen.shortlist.plist` (change `/path/to/FootballBets`
+to the real checkout), then load it:
 
 ```bash
-# every day at 08:00 — regenerate the shortlist the app reads
-0 8 * * *  cd /path/to/FootballBets && /usr/bin/python3 -m stringtheory shortlist --json > webapp/shortlist.json
+launchctl load ~/Library/LaunchAgents/com.glen.shortlist.plist
 ```
 
-Oracle can also run `python -m stringtheory shortlist --json` on demand and drop
-the output into `webapp/shortlist.json` whenever you ask over Telegram.
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>Label</key><string>com.glen.shortlist</string>
+  <key>ProgramArguments</key><array>
+    <string>/bin/bash</string>
+    <string>/path/to/FootballBets/scripts/refresh_shortlist.sh</string>
+  </array>
+  <!-- 08:00 every day; launchd also fires it once at load if the Mac was asleep at 8 -->
+  <key>StartCalendarInterval</key><dict>
+    <key>Hour</key><integer>8</integer>
+    <key>Minute</key><integer>0</integer>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>EnvironmentVariables</key><dict>
+    <!-- your API-Football key, so --date pulls real fixtures -->
+    <key>API_FOOTBALL_KEY</key><string>REPLACE_ME</string>
+  </dict>
+  <key>StandardOutPath</key><string>/tmp/stringtheory-shortlist.log</string>
+  <key>StandardErrorPath</key><string>/tmp/stringtheory-shortlist.err</string>
+</dict></plist>
+```
+
+That writes `webapp/shortlist.json` at 8am; the served page picks it up on your
+next refresh. To keep the page itself always available, run the `http.server` line
+above under its own always-on agent (same pattern as the notification engine), or
+just leave a terminal serving it.
+
+Oracle can also run `./scripts/refresh_shortlist.sh` on demand whenever you ask
+over Telegram — e.g. "refresh today's watchlist".
 
 ## What the feed contains
 

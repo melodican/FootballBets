@@ -1,39 +1,40 @@
 <title>Watch These Games</title>
 <meta name="claude:viewport-fit-sides" content="cover">
-<meta name="claude:search" content="A daily football trading watchlist for a phone. It shows the day's matches that fit the pre-match S.T.R.I.N.G method criteria, ranked by a fit score, each card naming the favourite, the kickoff time, the angle to trade and the reasons it qualified. A focused shortlist you keep an eye on in-play; selection only, it places no bets.">
+<meta name="claude:search" content="A daily football trading watchlist for a phone, dark by default. It shows the day's matches that fit the pre-match S.T.R.I.N.G method criteria, ranked by a fit score, each card naming the favourite, the kickoff, the trade angle, the reasons it qualified, and both sides' last five results as Flashscore-style W/D/L squares. A focused shortlist you keep an eye on in-play; selection only, it places no bets.">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
 <style>
-  /* Layout: single-column card feed on a dark trading-desk ground; sticky date header, score-ranked match cards, a method-boundary footer. */
+  /* Dark-first trading-desk feed: sticky date header, score-ranked match cards with Flashscore form squares, method-boundary footer. */
   :root{
+    --bg:#0b0f0d; --surface:#141c17; --surface-2:#1b241e;
+    --fg:#e8efe9; --muted:#9db0a4; --faint:#6d7f74;
+    --line:#28332b;
+    --pitch:#35c172; --chip:#13291d; --chip-ink:#8fe6b3;
+    --elite:#35c172; --strong:#e6b74e; --playable:#9db0a4;
+    --win:#2bae5e; --draw:#c7922a; --loss:#d24b43;
+    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
+    --sans:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+    --display:"Space Grotesk","Inter",system-ui,sans-serif;
+    color-scheme:dark;
+  }
+  @media (prefers-color-scheme:light){:root:not([data-theme="dark"]){
     --bg:#f4f6f5; --surface:#ffffff; --surface-2:#eef1ef;
     --fg:#13201a; --muted:#5d6b64; --faint:#8a988f;
     --line:#dde3df;
-    --pitch:#1f8a4c; --pitch-ink:#126b39;
+    --pitch:#1f8a4c; --chip:#e7f3ec; --chip-ink:#126b39;
     --elite:#1f8a4c; --strong:#c58a16; --playable:#5d6b64;
-    --chip:#e7f3ec; --chip-ink:#126b39;
+    --win:#1f9a52; --draw:#b67f14; --loss:#cf4139;
     --shadow:0 1px 2px rgba(19,32,26,.06),0 6px 18px rgba(19,32,26,.06);
-    --sans:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
-    --display:"Space Grotesk","Inter",system-ui,sans-serif;
-  }
-  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
-    --bg:#0c110e; --surface:#141c17; --surface-2:#1b241e;
-    --fg:#e8efe9; --muted:#9db0a4; --faint:#6d7f74;
-    --line:#28332b;
-    --pitch:#35c172; --pitch-ink:#8fe6b3;
-    --elite:#35c172; --strong:#e6b74e; --playable:#9db0a4;
-    --chip:#13291d; --chip-ink:#8fe6b3;
-    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
-    color-scheme:dark;
+    color-scheme:light;
   }}
-  :root[data-theme="dark"]{
-    --bg:#0c110e; --surface:#141c17; --surface-2:#1b241e;
-    --fg:#e8efe9; --muted:#9db0a4; --faint:#6d7f74;
-    --line:#28332b;
-    --pitch:#35c172; --pitch-ink:#8fe6b3;
-    --elite:#35c172; --strong:#e6b74e; --playable:#9db0a4;
-    --chip:#13291d; --chip-ink:#8fe6b3;
-    --shadow:0 1px 2px rgba(0,0,0,.4),0 8px 24px rgba(0,0,0,.35);
-    color-scheme:dark;
+  :root[data-theme="light"]{
+    --bg:#f4f6f5; --surface:#ffffff; --surface-2:#eef1ef;
+    --fg:#13201a; --muted:#5d6b64; --faint:#8a988f;
+    --line:#dde3df;
+    --pitch:#1f8a4c; --chip:#e7f3ec; --chip-ink:#126b39;
+    --elite:#1f8a4c; --strong:#c58a16; --playable:#5d6b64;
+    --win:#1f9a52; --draw:#b67f14; --loss:#cf4139;
+    --shadow:0 1px 2px rgba(19,32,26,.06),0 6px 18px rgba(19,32,26,.06);
+    color-scheme:light;
   }
 
   *{box-sizing:border-box}
@@ -74,7 +75,17 @@
   .fav b{color:var(--fg)}
   .angle{display:inline-block;margin-top:.7rem;font-size:.78rem;font-weight:600;color:var(--fg);background:var(--surface-2);border:1px solid var(--line);padding:.32rem .6rem;border-radius:8px}
 
-  .reasons{list-style:none;margin:.85rem 0 0;padding:0;display:flex;flex-direction:column;gap:.4rem}
+  /* Flashscore-style form: last 5, most recent on the right */
+  .form{margin-top:.9rem;display:flex;flex-direction:column;gap:.4rem}
+  .form-row{display:flex;align-items:center;gap:.6rem}
+  .form-team{flex:1 1 auto;min-width:0;font-size:.82rem;font-weight:600;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .form-team.fav-team::after{content:"FAV";margin-left:.45rem;font-size:.56rem;font-weight:700;letter-spacing:.08em;color:var(--chip-ink);background:var(--chip);padding:.1rem .3rem;border-radius:4px;vertical-align:middle}
+  .form-badges{flex:0 0 auto;display:flex;gap:3px}
+  .r{width:1.15rem;height:1.15rem;border-radius:3px;display:flex;align-items:center;justify-content:center;font-size:.66rem;font-weight:700;color:#fff;font-family:var(--sans)}
+  .r.W{background:var(--win)} .r.D{background:var(--draw)} .r.L{background:var(--loss)}
+  .r.x{background:var(--surface-2);color:var(--faint)}
+
+  .reasons{list-style:none;margin:.9rem 0 0;padding:0;display:flex;flex-direction:column;gap:.4rem}
   .reasons li{position:relative;padding-left:1.4rem;font-size:.84rem;color:var(--fg)}
   .reasons li::before{content:"";position:absolute;left:0;top:.46em;width:.62rem;height:.62rem;border-radius:50%;background:var(--chip);border:1.5px solid var(--pitch)}
 
@@ -85,15 +96,20 @@
   footer .note{display:flex;gap:.6rem;align-items:flex-start}
   footer .note svg{flex:0 0 auto;margin-top:.1rem}
   footer b{color:var(--fg)}
+  footer .legend{margin-top:.9rem;display:flex;flex-wrap:wrap;gap:.5rem 1rem;font-size:.74rem;color:var(--muted);align-items:center}
+  footer .legend span{display:inline-flex;align-items:center;gap:.35rem}
   footer .src{margin-top:.8rem;font-size:.72rem;color:var(--faint);font-variant-numeric:tabular-nums}
 
   .empty{margin-top:1.4rem;padding:1.4rem;border:1px dashed var(--line);border-radius:14px;color:var(--muted);text-align:center;font-size:.9rem}
 
   button.theme{position:fixed;right:max(12px,env(safe-area-inset-right,0px));bottom:calc(12px + env(safe-area-inset-bottom,0px));z-index:20;
     width:2.5rem;height:2.5rem;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--fg);box-shadow:var(--shadow);cursor:pointer;font-size:1rem}
-  @media (prefers-reduced-motion:no-preference){.card{transition:transform .12s ease}}
 </style>
 
+<script>
+  // Dark by default, even on a light phone. A saved choice wins. Runs before paint to avoid a flash.
+  (function(){var s;try{s=localStorage.getItem('stw-theme')}catch(e){}document.documentElement.setAttribute('data-theme',s||'dark')})();
+</script>
 <header class="bar">
   <div class="bar-inner">
     <div class="brand"><span class="dot"></span> S.T.R.I.N.G Watch</div>
@@ -115,6 +131,12 @@
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="7" stroke="var(--pitch)" stroke-width="1.5"/><path d="M8 4.5v4M8 11h.01" stroke="var(--pitch)" stroke-width="1.5" stroke-linecap="round"/></svg>
       <div>This is a <b>shortlist, not a tipsheet</b>. It flags where a dominant favourite meets a weak side in a league we trade — it places no bets and names no stakes. The read happens in-play, on your terms.</div>
     </div>
+    <div class="legend">
+      Form, most recent on the right:
+      <span><i class="r W">W</i> win</span>
+      <span><i class="r D">D</i> draw</span>
+      <span><i class="r L">L</i> loss</span>
+    </div>
     <div class="src" id="src"></div>
   </footer>
 </div>
@@ -125,11 +147,11 @@
 // Baked-in sample day so the page is complete at rest. On the Mac Mini, the runner writes
 // shortlist.json beside this file each morning and the fetch below replaces this.
 const SAMPLE = [
-  {"match":"Man City v Sheffield Utd","country":"England","league":"Premier League","kickoff":"15:00","score":86.9,"angle":"GOALS + back the favourite / lay the underdog + goals","favourite":"Man City","reasons":["Top vs Whipping Boys: Man City favoured (#1 v #20, gap 19)","~3.3 expected goals (2.6+0.7 for, 0.9/2.4 against)","Form: Man City WWWWW vs LLLDL"]},
-  {"match":"Bodo/Glimt v Sandefjord","country":"Norway","league":"Eliteserien","kickoff":"18:00","score":76.9,"angle":"GOALS + back the favourite / lay the underdog + goals","favourite":"Bodo/Glimt","reasons":["Top vs Whipping Boys: Bodo/Glimt favoured (#1 v #14, gap 13)","~3.3 expected goals (2.6+1.0 for, 0.9/2.1 against)","Form: Bodo/Glimt WWWWD vs LWLLL"]},
-  {"match":"Malmo FF v Halmstad","country":"Sweden","league":"Allsvenskan","kickoff":"17:00","score":75.4,"angle":"GOALS + back the favourite / lay the underdog + goals","favourite":"Malmo FF","reasons":["Top vs Whipping Boys: Malmo FF favoured (#2 v #15, gap 13)","~3.0 expected goals (2.2+0.8 for, 0.8/2.3 against)","Form: Malmo FF WWWDW vs LLDLL"]},
-  {"match":"Young Boys v Lausanne","country":"Switzerland","league":"Super League","kickoff":"16:30","score":58.6,"angle":"GOALS + back the favourite / lay the underdog + goals","favourite":"Young Boys","reasons":["Top vs Whipping Boys: Young Boys favoured (#3 v #9, gap 6)","~3.0 expected goals (2.0+1.1 for, 1.2/1.6 against)","Form: Young Boys WDWWL vs LDLWL"]},
-  {"match":"Kashima Antlers v Sanfrecce Hiroshima","country":"Japan","league":"J1 League","kickoff":"10:00","score":54.2,"angle":"GOALS + back the favourite / lay the underdog + goals","favourite":"Kashima Antlers","reasons":["Top vs Whipping Boys: Kashima Antlers favoured (#2 v #11, gap 9)","~2.8 expected goals (1.9+0.9 for, 1.1/1.7 against)","Form: Kashima Antlers WWDWW vs LDLLW"]}
+{"match":"Man City v Sheffield Utd","country":"England","league":"Premier League","kickoff":"15:00","score":86.9,"angle":"GOALS + back the favourite / lay the underdog + goals","favourite":"Man City","home":"Man City","away":"Sheffield Utd","home_form":"WWWWW","away_form":"LLLDL","reasons":["Top vs Whipping Boys: Man City favoured (#1 v #20, gap 19)","~3.3 expected goals (2.6+0.7 for, 0.9/2.4 against)"]},
+{"match":"Bodo/Glimt v Sandefjord","country":"Norway","league":"Eliteserien","kickoff":"18:00","score":76.9,"angle":"GOALS + back the favourite / lay the underdog + goals","favourite":"Bodo/Glimt","home":"Bodo/Glimt","away":"Sandefjord","home_form":"WWWWD","away_form":"LWLLL","reasons":["Top vs Whipping Boys: Bodo/Glimt favoured (#1 v #14, gap 13)","~3.3 expected goals (2.6+1.0 for, 0.9/2.1 against)"]},
+{"match":"Malmo FF v Halmstad","country":"Sweden","league":"Allsvenskan","kickoff":"17:00","score":75.4,"angle":"GOALS + back the favourite / lay the underdog + goals","favourite":"Malmo FF","home":"Malmo FF","away":"Halmstad","home_form":"WWWDW","away_form":"LLDLL","reasons":["Top vs Whipping Boys: Malmo FF favoured (#2 v #15, gap 13)","~3.0 expected goals (2.2+0.8 for, 0.8/2.3 against)"]},
+{"match":"Young Boys v Lausanne","country":"Switzerland","league":"Super League","kickoff":"16:30","score":58.6,"angle":"GOALS + back the favourite / lay the underdog + goals","favourite":"Young Boys","home":"Young Boys","away":"Lausanne","home_form":"WDWWL","away_form":"LDLWL","reasons":["Top vs Whipping Boys: Young Boys favoured (#3 v #9, gap 6)","~3.0 expected goals (2.0+1.1 for, 1.2/1.6 against)"]},
+{"match":"Kashima Antlers v Sanfrecce Hiroshima","country":"Japan","league":"J1 League","kickoff":"11:00","score":34.2,"angle":"UNDERS lean (conservative league) — watch for 1-0/0-0 setups","favourite":"Kashima Antlers","home":"Kashima Antlers","away":"Sanfrecce Hiroshima","home_form":"DWDLD","away_form":"DDLWD","reasons":["Top vs Whipping Boys: Kashima Antlers favoured (#6 v #8, gap 2)","~2.0 expected goals (1.1+1.0 for, 0.9/0.9 against)"]}
 ];
 
 const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -138,6 +160,24 @@ function band(score){
   if(score>=75) return {key:'elite',label:'Elite',col:'var(--elite)'};
   if(score>=60) return {key:'strong',label:'Strong',col:'var(--strong)'};
   return {key:'playable',label:'On watch',col:'var(--playable)'};
+}
+
+// Flashscore-style last-5 badges. Form string is oldest→newest, so the most recent sits on the right.
+function badges(form){
+  const letters = String(form||'').toUpperCase().replace(/[^WDL]/g,'').slice(-5).split('');
+  while(letters.length < 5) letters.unshift('x');   // pad missing history on the left
+  return letters.map(c => c==='x'
+    ? '<i class="r x">·</i>'
+    : `<i class="r ${c}">${c}</i>`).join('');
+}
+
+function formBlock(g){
+  if(!g.home || !g.away) return '';
+  const favHome = g.favourite && g.favourite===g.home;
+  const favAway = g.favourite && g.favourite===g.away;
+  const row = (team, form, isFav) =>
+    `<div class="form-row"><span class="form-team${isFav?' fav-team':''}">${esc(team)}</span><span class="form-badges">${badges(form)}</span></div>`;
+  return `<div class="form">${row(g.home,g.home_form,favHome)}${row(g.away,g.away_form,favAway)}</div>`;
 }
 
 function render(games, source){
@@ -160,7 +200,9 @@ function render(games, source){
   for(const g of games){
     const b = band(g.score||0);
     if(b.label !== lastTier){ html += `<div class="tier">${b.label}</div>`; lastTier = b.label; }
-    const reasons = (g.reasons||[]).map(r=>`<li>${esc(r)}</li>`).join('');
+    // Drop the text "Form: ..." reason — it's shown as badges instead.
+    const reasons = (g.reasons||[]).filter(r=>!/^form:/i.test(String(r).trim()))
+      .map(r=>`<li>${esc(r)}</li>`).join('');
     html += `
       <article class="card" style="--band:${b.col}">
         <div class="card-body">
@@ -173,6 +215,7 @@ function render(games, source){
           </div>
           ${g.favourite?`<div class="fav">Favourite to dominate: <b>${esc(g.favourite)}</b></div>`:''}
           ${g.angle?`<span class="angle">${esc(g.angle)}</span>`:''}
+          ${formBlock(g)}
           ${reasons?`<ul class="reasons">${reasons}</ul>`:''}
         </div>
       </article>`;
@@ -193,15 +236,15 @@ function render(games, source){
   }
 })();
 
-// Per-viewer theme toggle
+// Per-viewer theme toggle. Default is dark (dark-first CSS); a saved choice wins.
 (function(){
   const btn = document.getElementById('themeBtn'), root = document.documentElement;
   let saved; try{ saved = localStorage.getItem('stw-theme'); }catch(e){}
   if(saved) root.setAttribute('data-theme', saved);
   btn.addEventListener('click',()=>{
     const cur = root.getAttribute('data-theme');
-    const isDark = cur ? cur==='dark' : matchMedia('(prefers-color-scheme:dark)').matches;
-    const next = isDark?'light':'dark';
+    const isLight = cur ? cur==='light' : matchMedia('(prefers-color-scheme:light)').matches;
+    const next = isLight?'dark':'light';
     root.setAttribute('data-theme', next);
     try{ localStorage.setItem('stw-theme', next); }catch(e){}
   });
