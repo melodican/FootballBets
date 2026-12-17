@@ -338,9 +338,21 @@ def cmd_campaign(args) -> int:
                                    event_exposure=args.on_event)
         print(f"{level} — {msg}")
     elif args.action == "record":
-        c.record(args.pnl)
+        import datetime
+        entry = c.record(
+            args.pnl,
+            event=args.event,
+            market=args.market,
+            bucket=args.bucket,
+            odds=args.odds,
+            stake=args.stake,
+            result=args.result,
+            date=args.date or datetime.date.today().isoformat(),
+            note=args.note,
+        )
         c.save(path)
-        print(f"Recorded £{args.pnl:+.2f}.\n" + c.describe())
+        print(f"Recorded #{entry['n']}: £{args.pnl:+.2f} ({entry['result'] or 'settled'}).\n"
+              + c.describe())
     return 0
 
 
@@ -484,11 +496,19 @@ def build_parser() -> argparse.ArgumentParser:
     cm.add_argument("--cap", type=float, default=10.0, help="start: hard ceiling %% (default 10)")
     cm.add_argument("--ring-fence", type=float, default=0.0, dest="ring_fence",
                     help="start: amount banked and kept out of play")
-    cm.add_argument("--stake", type=float, default=0.0, help="check: the stake to test")
-    cm.add_argument("--event", default="", help="check: the game, for the per-game cap")
+    cm.add_argument("--stake", type=float, default=0.0, help="check/record: the stake")
+    cm.add_argument("--event", default="", help="check/record: the game (per-game cap / log)")
     cm.add_argument("--on-event", type=float, default=0.0, dest="on_event",
                     help="check: amount already at risk on that game (for a reload)")
     cm.add_argument("--pnl", type=float, default=0.0, help="record: settled P/L to apply")
+    cm.add_argument("--market", default="", help="record: market, e.g. 'Over 0.5 Goals'")
+    cm.add_argument("--bucket", default="",
+                    help="record: tag, e.g. 'league:PL' or 'NON-METHOD: fun bet'")
+    cm.add_argument("--odds", type=float, default=0.0, help="record: decimal odds you got")
+    cm.add_argument("--result", default="", choices=["", "win", "loss", "void"],
+                    help="record: outcome")
+    cm.add_argument("--date", default="", help="record: YYYY-MM-DD (defaults to today)")
+    cm.add_argument("--note", default="", help="record: free-text note")
     cm.add_argument("--path", default=campaign_mod.DEFAULT_PATH)
     cm.set_defaults(func=cmd_campaign)
 

@@ -121,6 +121,29 @@ def test_event_cap_scales_with_the_band():
     assert c.max_event_stake == 25.0            # 1.25 x £20
 
 
+def test_cli_record_captures_full_detail():
+    import json
+    from stringtheory.cli import main
+    with tempfile.TemporaryDirectory() as d:
+        p = os.path.join(d, "campaign.json")
+        main(["campaign", "start", "--bankroll", "300", "--path", p])
+        main(["campaign", "record", "--pnl", "8.04", "--event", "A v B",
+              "--market", "Over 0.5 Goals", "--bucket", "men's league",
+              "--odds", "1.41", "--stake", "20", "--result", "win",
+              "--date", "2026-12-17", "--note", "first clean one", "--path", p])
+        with open(p, encoding="utf-8") as fh:
+            data = json.load(fh)
+    assert data["trades"] == 1
+    e = data["log"][0]
+    assert e["event"] == "A v B"
+    assert e["market"] == "Over 0.5 Goals"
+    assert e["odds"] == 1.41
+    assert e["stake"] == 20
+    assert e["result"] == "win"
+    assert e["note"] == "first clean one"
+    assert e["roll_after"] == 308.04
+
+
 def test_record_appends_a_trade_to_the_log():
     c = Campaign(bankroll=300, unit_pct=0.10, hard_cap_pct=0.10)
     entry = c.record(19.80, event="Forest U21 v Real Sociedad U21",
