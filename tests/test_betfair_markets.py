@@ -148,6 +148,16 @@ def test_resolve_tips_market_found_but_runner_missing_is_a_miss():
     assert tip.market_id == "" and tip.selection_id == ""
 
 
+def test_event_query_uses_one_strong_word_not_every_word():
+    # The bug that hid markets: sending every word (Betfair AND-matches them all).
+    # Now we search on the home team's single strongest word.
+    assert bfm._event_query("Bayer Leverkusen", "Eintracht Frankfurt") == "leverkusen"
+    assert bfm._event_query("FC Augsburg", "SC Paderborn 07") == "augsburg"
+    assert bfm._event_query("Stoke City", "Burnley") == "stoke"       # drops "city"
+    assert bfm._event_query("Swindon Town", "Tranmere") == "swindon"  # drops "town"
+    assert bfm._event_query("FC St. Gallen", "Lausanne") == "gallen"  # drops "fc"/"st"
+
+
 def test_resolve_query_is_accent_folded():
     # the Betfair search query must be accent-free (and alias-applied), or an
     # event like "Bayern München" never matches Betfair's "Bayern Munich".

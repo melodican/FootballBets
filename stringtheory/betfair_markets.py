@@ -79,6 +79,49 @@ def _team_match(a: str, b: str) -> bool:
     return a == b or a in b or b in a
 
 
+# Club-name noise: structural words that Betfair's shorter event names usually
+# drop (so searching on them hides the market). Short prefixes like "fc"/"sc"
+# are excluded by the length>=4 rule in _best_token; this set catches the 4+
+# suffixes/qualifiers. Pure-number tokens (07, 1899) are dropped by .isalpha().
+_NOISE_TOKENS = {
+    "city", "town", "united", "county", "rovers", "albion", "wanderers",
+    "athletic", "hotspur", "club", "calcio", "sittard",
+}
+
+
+def _best_token(name_norm: str) -> str:
+    """The single most distinctive search word in a normalised team name.
+
+    Betfair's textQuery needs EVERY supplied word to appear in the market, so
+    sending all of "bayer leverkusen eintracht frankfurt" hides a market Betfair
+    simply calls "Leverkusen v Frankfurt". We instead search on one strong word
+    (the longest real word, skipping structural noise), and let the home+away
+    fuzzy match pick the right market from what comes back.
+    """
+    toks = [t for t in name_norm.split()
+            if t.isalpha() and len(t) >= 4 and t not in _NOISE_TOKENS]
+    if not toks:  # all-noise/short (e.g. a bare "fc"): fall back to any word
+        toks = name_norm.split()
+    best = ""
+    for t in toks:                    # longest; on a tie keep the last (city-ish)
+        if len(t) >= len(best):
+            best = t
+    return best
+
+
+def _event_query(home: str, away: str) -> str:
+    """Betfair textQuery for a fixture: the home team's one strongest word.
+
+    One high-signal word maximises recall (Betfair returns the market as long as
+    that word is in its name); the away team is used only for precision later, so
+    its spelling can differ freely.
+    """
+    token = _best_token(_normalise_team(home))
+    if token:
+        return token
+    return f"{_normalise_team(home)} {_normalise_team(away)}".strip()
+
+
 def catalogue_index(markets: List[dict]) -> Dict[Tuple[str, str, str], str]:
     """Build {(home_norm, away_norm, marketType): marketId} from a catalogue.
 
@@ -292,9 +335,10 @@ def resolve_tips(tips, client, date: Optional[str] = None
             misses.extend((event_name, t.market_type) for t in group)
             continue
         market_types = sorted({t.market_type for t in group})
-        # Search Betfair with accent-folded, alias-applied names, else an event
-        # like "Bayern München" never matches Betfair's "Bayern Munich".
-        query = f"{_normalise_team(home)} {_normalise_team(away)}".strip()
+        # Search on one strong, accent-folded/alias-applied word (see
+        # _event_query): sending every word makes Betfair's AND-match hide any
+        # market whose name is shorter than ours (e.g. "Stoke" vs "Stoke City").
+        query = _event_query(home, away)
         markets = client.list_market_catalogue(
             text_query=query, market_types=market_types, date=date)
         index = catalogue_entries(markets)
