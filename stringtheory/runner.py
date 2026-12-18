@@ -68,10 +68,21 @@ def morning_message(fixtures: List[Fixture], top: int = 8,
 
 
 @dataclass
+class FeedEntry:
+    """One fed selection, with the Scout's confidence kept alongside the tip."""
+    tip: "bfbm.Tip"
+    score: float
+
+
+@dataclass
 class BfbmFeed:
     """The Scout's daily output, ready for BF Bot Manager."""
-    tips: List["bfbm.Tip"]
-    skipped: List[tuple]              # (match, reason) for games left out of the feed
+    entries: List[FeedEntry]
+    skipped: List[tuple]             # (match, reason) for games left out of the feed
+
+    @property
+    def tips(self) -> List["bfbm.Tip"]:
+        return [e.tip for e in self.entries]
 
 
 def bfbm_feed(fixtures: List[Fixture], provider: str = "STRING",
@@ -88,7 +99,7 @@ def bfbm_feed(fixtures: List[Fixture], provider: str = "STRING",
     is left blank and BFBM auto-loads each market by EventName + MarketType.
     """
     items = shortlist.build_shortlist(fixtures, min_score=min_score)[:top]
-    tips: List[bfbm.Tip] = []
+    entries: List[FeedEntry] = []
     skipped: List[tuple] = []
     for it in items:
         is_unders = "UNDERS" in it.angle
@@ -97,10 +108,30 @@ def bfbm_feed(fixtures: List[Fixture], provider: str = "STRING",
             continue
         market = "U2.5" if is_unders else goals_line
         try:
-            tips.append(bfbm.make_tip(provider, it.match, market, bet_type="BACK"))
+            tip = bfbm.make_tip(provider, it.match, market, bet_type="BACK")
         except ValueError as exc:
             skipped.append((it.match, str(exc)))
-    return BfbmFeed(tips=tips, skipped=skipped)
+            continue
+        entries.append(FeedEntry(tip=tip, score=it.score))
+    return BfbmFeed(entries=entries, skipped=skipped)
+
+
+def scout_summary(feed: BfbmFeed, header: str = "Scouted today") -> str:
+    """Channel-neutral summary of what the Scout fed BFBM: Match / Market / score.
+
+    Mirrors Glen's wanted format — 'Man Utd v Leeds / Over 0.5 Goals / ✅ 82' —
+    and reads fine in an e-mail, a terminal log, or a Telegram message.
+    """
+    if not feed.entries:
+        base = f"⚽ {header}: no on-method games cleared the bar."
+        return base + (f" ({len(feed.skipped)} skipped.)" if feed.skipped else "")
+    lines = [f"⚽ {header} — {len(feed.entries)} fed to BFBM:"]
+    for e in feed.entries:
+        fire = "🔥" if e.score >= 80 else ("✅" if e.score >= 60 else "•")
+        lines.append(f"{e.tip.event_name} / {e.tip.selection_name} / {fire}{e.score:.0f}")
+    if feed.skipped:
+        lines.append(f"({len(feed.skipped)} skipped — off-method / unders.)")
+    return "\n".join(lines)
 
 
 def read_target(target: WatchTarget, stats: LiveStats) -> LiveRead:

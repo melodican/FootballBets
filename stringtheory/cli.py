@@ -32,8 +32,8 @@ import sys
 from typing import Optional, Tuple
 
 from . import (betfair, bfbm, campaign as campaign_mod, evaluate, geography,
-               gsheet, hedging, inplay, journal, notify, numbers, positions,
-               runner, shortlist, staking)
+               gsheet, hedging, inplay, journal, notify, notify_email, numbers,
+               positions, runner, shortlist, staking)
 
 
 def _parse_pair(text: Optional[str]) -> Tuple[Optional[float], Optional[float]]:
@@ -423,6 +423,42 @@ def cmd_bfbm(args) -> int:
     return 0
 
 
+def cmd_scout(args) -> int:
+    """The daily driver: scout -> feed -> publish to the Sheet -> (optional ping).
+
+    The Sheet is the real output; the notification covers only the one daily
+    'here's the slate' moment, since Betfair alerts Glen once a bet fires.
+    """
+    fixtures = _load_fixtures(args)
+    feed = runner.bfbm_feed(fixtures, provider=args.provider, goals_line=args.goals_line,
+                            min_score=args.min_score, top=args.top,
+                            include_unders=args.include_unders)
+    summary = runner.scout_summary(feed)
+
+    if args.sheet_id:
+        try:
+            n = gsheet.publish_feed(feed.tips, args.sheet_id, args.worksheet, args.credentials)
+            print(f"Published {n} tip(s) to the Sheet.", file=sys.stderr)
+        except ImportError:
+            print("Publishing needs gspread on this machine:  pip install gspread",
+                  file=sys.stderr)
+        except Exception as exc:  # creds/network live only on the mini
+            print(f"Sheet publish failed ({exc}).", file=sys.stderr)
+
+    print(summary)
+
+    if args.notify == "email":
+        status = notify_email.send("STRING — today's slate", summary)
+        print(f"[email] {'sent' if status['delivered'] else status['via']}", file=sys.stderr)
+    elif args.notify == "telegram":
+        status = notify.send(summary)
+        print(f"[telegram] {'sent' if status['delivered'] else status['via']}", file=sys.stderr)
+
+    for match, reason in feed.skipped:
+        print(f"[skipped] {match}: {reason}", file=sys.stderr)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="stringtheory", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -600,10 +636,32 @@ def build_parser() -> argparse.ArgumentParser:
     bf.add_argument("--out", help="Write CSV to this path (default: stdout)")
     bf.add_argument("--sheet-id", dest="sheet_id",
                     help="Publish the feed to this Google Sheet id (needs gspread + creds on the mini)")
-    bf.add_argument("--worksheet", default="Tips", help="Sheet tab to write (default: Tips)")
+    bf.add_argument("--worksheet", default="", help="Sheet tab to write (blank = the first/default tab)")
     bf.add_argument("--credentials", default="service_account.json",
                     help="Path to the Google service-account JSON key")
     bf.set_defaults(func=cmd_bfbm)
+
+    sc = sub.add_parser("scout", help="Daily driver: scout -> feed -> publish to the Sheet -> optional ping")
+    sc.add_argument("--date", help="YYYY-MM-DD for a live fetch")
+    sc.add_argument("--source", choices=["apifootball", "footballdata"], default="apifootball",
+                    help="Live data source (footballdata or apifootball)")
+    sc.add_argument("--file", default="data/fixtures_sample.json", help="Cached fixtures JSON")
+    sc.add_argument("--provider", default="STRING", help="BFBM provider/tipster name")
+    sc.add_argument("--goals-line", default="O0.5", dest="goals_line",
+                    help="Goals market to back (default O0.5)")
+    sc.add_argument("--min-score", type=float, default=55.0, dest="min_score",
+                    help="Min watch score to feed a game")
+    sc.add_argument("--top", type=int, default=12, help="Max games")
+    sc.add_argument("--include-unders", action="store_true", dest="include_unders",
+                    help="Also feed unders-lean games (off by default)")
+    sc.add_argument("--sheet-id", dest="sheet_id",
+                    help="Publish the feed to this Google Sheet id")
+    sc.add_argument("--worksheet", default="", help="Sheet tab (blank = first/default tab)")
+    sc.add_argument("--credentials", default="service_account.json",
+                    help="Path to the Google service-account JSON key")
+    sc.add_argument("--notify", choices=["none", "email", "telegram"], default="none",
+                    help="One daily ping of the slate (default none: the Sheet is the output)")
+    sc.set_defaults(func=cmd_scout)
 
     return p
 

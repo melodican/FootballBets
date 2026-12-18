@@ -52,24 +52,29 @@ def write_rows(rows: Rows, pusher: Callable[[Rows], None]) -> int:
     return max(0, len(rows) - 1)   # minus the header
 
 
-def service_account_pusher(sheet_id: str, worksheet: str = "Tips",
+def service_account_pusher(sheet_id: str, worksheet: str = "",
                            credentials_path: str = "service_account.json"
                            ) -> Callable[[Rows], None]:
     """A live pusher that replaces a worksheet's contents via gspread.
 
     Clears the worksheet and writes header + rows, so BFBM always polls the
-    current slate. gspread is imported lazily — only this path needs it.
+    current slate. ``worksheet`` empty means the sheet's first/default tab (so a
+    fresh one-tab sheet just works); a name targets or creates that tab.
+    gspread is imported lazily — only this path needs it.
     """
     def push(rows: Rows) -> None:
         import gspread  # lazy: keeps the core package dependency-free
 
         client = gspread.service_account(filename=credentials_path)
         spreadsheet = client.open_by_key(sheet_id)
-        try:
-            ws = spreadsheet.worksheet(worksheet)
-        except gspread.WorksheetNotFound:
-            cols = len(rows[0]) if rows else len(bfbm.COLUMNS)
-            ws = spreadsheet.add_worksheet(title=worksheet, rows=100, cols=cols)
+        if worksheet:
+            try:
+                ws = spreadsheet.worksheet(worksheet)
+            except gspread.WorksheetNotFound:
+                cols = len(rows[0]) if rows else len(bfbm.COLUMNS)
+                ws = spreadsheet.add_worksheet(title=worksheet, rows=100, cols=cols)
+        else:
+            ws = spreadsheet.sheet1
         ws.clear()
         if rows:
             # append_rows (after clear) is stable across gspread versions.
@@ -79,7 +84,7 @@ def service_account_pusher(sheet_id: str, worksheet: str = "Tips",
 
 
 def publish_feed(tips: Sequence["bfbm.Tip"], sheet_id: str,
-                 worksheet: str = "Tips",
+                 worksheet: str = "",
                  credentials_path: str = "service_account.json") -> int:
     """Build rows from tips and write them to the sheet. Returns data rows written."""
     rows = tips_to_rows(tips)

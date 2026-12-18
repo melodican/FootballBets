@@ -116,6 +116,22 @@ def test_feed_backs_goals_line_for_goals_games():
     assert tip.selection_name == "Over 0.5 Goals"
     assert tip.bet_type == "BACK"
     assert tip.market_id == ""          # Scout doesn't know the Betfair id
+    assert feed.entries[0].score > 0    # confidence carried alongside the tip
+
+
+def test_scout_summary_format():
+    from stringtheory import runner
+    feed = runner.bfbm_feed([_fx("Top", "Bottom")], min_score=0.0)
+    msg = runner.scout_summary(feed)
+    assert "fed to BFBM" in msg
+    assert "Top v Bottom / Over 0.5 Goals /" in msg
+
+
+def test_scout_summary_empty():
+    from stringtheory import runner
+    feed = runner.bfbm_feed([_fx("A", "B", comp="cup")], min_score=0.0)
+    msg = runner.scout_summary(feed)
+    assert "no on-method games" in msg.lower()
 
 
 def test_feed_skips_unders_by_default():
