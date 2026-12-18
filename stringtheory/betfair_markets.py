@@ -1,0 +1,232 @@
+"""Betfair API-NG market lookup — resolves pre-match MarketIds so BFBM can fire.
+
+(Separate from ``betfair.py``, which reconstructs P&L from settled-bet exports.
+This module only talks to the live API to turn a fixture + market into the
+Betfair ``MarketId`` string that BF Bot Manager needs to place a bet.)
+
+BF Bot Manager will not place a bet without a present ``MarketId``, so the Scout
+looks each selection's market up here and writes the id into the feed.
+
+We use a FREE **"delayed" Application Key**: it can read the market catalogue
+(all we need — the id, event and market type) but cannot place bets, and its
+prices are delayed. Neither limit matters: BFBM does the actual betting on its
+own live connection; we only need the id.
+
+Secrets come from the environment, never code or git:
+
+  BETFAIR_APP_KEY        the 1.0-DELAY Application Key
+  BETFAIR_USERNAME       Betfair login (the account that OWNS the app key)
+  BETFAIR_PASSWORD       Betfair password
+  BETFAIR_SESSION_TOKEN  (optional) a ready ssoid — skips the login step
+
+Network note: Betfair's API sits behind Cloudflare, which refuses datacentre
+IPs, so this runs on Glen's Mac (a normal home connection), not the cloud
+container. The pure matching/parsing logic below is fully unit-tested offline.
+"""
+from __future__ import annotations
+
+import json
+import os
+import unicodedata
+import urllib.parse
+import urllib.request
+from dataclasses import dataclass
+from typing import Dict, List, Optional, Tuple
+
+from .bfbm import split_event
+
+# UK endpoints.
+LOGIN_URL = "https://identitysso.betfair.com/api/login"
+BETTING_URL = "https://api.betfair.com/exchange/betting/rest/v1.0"
+SOCCER_EVENT_TYPE = "1"
+
+# Team-name aliases, applied AFTER accent-stripping/lowercasing, to bridge the
+# gap between API-Football's spelling and Betfair's. Extend as misses surface —
+# the resolver logs every fixture it can't match, so the list stays honest.
+_ALIASES = {
+    "bayern munchen": "bayern munich",
+    "internazionale": "inter",
+    "inter milan": "inter",
+    "paris saint germain": "psg",
+    "manchester united": "man utd",
+    "manchester city": "man city",
+    "wolverhampton wanderers": "wolves",
+    "tottenham hotspur": "tottenham",
+    "brighton hove albion": "brighton",
+}
+
+
+def _normalise_team(name: str) -> str:
+    """Lowercase, strip accents and a trailing ' fc', then alias-map.
+
+    Deliberately conservative: we only fold what's safe, and lean on the
+    fuzzy contains-match plus the alias table for the rest.
+    """
+    s = unicodedata.normalize("NFKD", name or "")
+    s = "".join(c for c in s if not unicodedata.combining(c))
+    s = s.lower()
+    s = "".join(ch if (ch.isalnum() or ch.isspace()) else " " for ch in s)
+    s = " ".join(s.split())
+    if s.endswith(" fc"):
+        s = s[:-3].strip()
+    return _ALIASES.get(s, s)
+
+
+def _team_match(a: str, b: str) -> bool:
+    """True if two normalised team names are the same or one contains the other."""
+    if not a or not b:
+        return False
+    return a == b or a in b or b in a
+
+
+def catalogue_index(markets: List[dict]) -> Dict[Tuple[str, str, str], str]:
+    """Build {(home_norm, away_norm, marketType): marketId} from a catalogue.
+
+    Pure: takes the listMarketCatalogue response list, returns a lookup. Entries
+    missing an event name, market type or id are skipped.
+    """
+    idx: Dict[Tuple[str, str, str], str] = {}
+    for m in markets:
+        event = (m.get("event") or {}).get("name") or ""
+        mtype = (m.get("description") or {}).get("marketType") or ""
+        market_id = m.get("marketId") or ""
+        if not (event and mtype and market_id):
+            continue
+        try:
+            home, away = split_event(event)
+        except ValueError:
+            continue
+        idx[(_normalise_team(home), _normalise_team(away), mtype)] = market_id
+    return idx
+
+
+def match_market_id(index: Dict[Tuple[str, str, str], str],
+                    event_name: str, market_type: str) -> Optional[str]:
+    """Find the MarketId for one event+market in a catalogue index, or None."""
+    try:
+        home, away = split_event(event_name)
+    except ValueError:
+        return None
+    h, a = _normalise_team(home), _normalise_team(away)
+    exact = index.get((h, a, market_type))
+    if exact:
+        return exact
+    for (ih, ia, mt), market_id in index.items():
+        if mt == market_type and _team_match(h, ih) and _team_match(a, ia):
+            return market_id
+    return None
+
+
+def _day_window(date: Optional[str]) -> Optional[dict]:
+    """Betfair marketStartTime window for a YYYY-MM-DD date, or None for no limit."""
+    if not date:
+        return None
+    return {"from": f"{date}T00:00:00Z", "to": f"{date}T23:59:59Z"}
+
+
+@dataclass
+class Client:
+    app_key: Optional[str] = None
+    username: Optional[str] = None
+    password: Optional[str] = None
+    session_token: Optional[str] = None
+
+    def __post_init__(self):
+        self.app_key = self.app_key or os.environ.get("BETFAIR_APP_KEY")
+        self.username = self.username or os.environ.get("BETFAIR_USERNAME")
+        self.password = self.password or os.environ.get("BETFAIR_PASSWORD")
+        self.session_token = self.session_token or os.environ.get("BETFAIR_SESSION_TOKEN")
+
+    # --- auth ---
+    def login(self) -> str:
+        if not (self.app_key and self.username and self.password):
+            raise RuntimeError("Betfair login needs BETFAIR_APP_KEY, "
+                               "BETFAIR_USERNAME and BETFAIR_PASSWORD.")
+        data = urllib.parse.urlencode(
+            {"username": self.username, "password": self.password}).encode("utf-8")
+        req = urllib.request.Request(LOGIN_URL, data=data, headers={
+            "X-Application": self.app_key,
+            "Accept": "application/json",
+            "Content-Type": "application/x-www-form-urlencoded",
+        })
+        with urllib.request.urlopen(req, timeout=30) as resp:  # nosec - user-run
+            body = json.loads(resp.read().decode("utf-8"))
+        if body.get("status") != "SUCCESS":
+            raise RuntimeError(f"Betfair login failed: "
+                               f"{body.get('status')} / {body.get('error')}")
+        self.session_token = body["token"]
+        return self.session_token
+
+    def _post(self, path: str, payload: dict):
+        if not self.session_token:
+            self.login()
+        data = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(BETTING_URL + path, data=data, headers={
+            "X-Application": self.app_key or "",
+            "X-Authentication": self.session_token or "",
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+        })
+        with urllib.request.urlopen(req, timeout=30) as resp:  # nosec - user-run
+            return json.loads(resp.read().decode("utf-8"))
+
+    # --- endpoints ---
+    def list_market_catalogue(self, text_query: str, market_types: List[str],
+                              date: Optional[str] = None,
+                              max_results: int = 100) -> List[dict]:
+        market_filter = {
+            "eventTypeIds": [SOCCER_EVENT_TYPE],
+            "marketTypeCodes": list(market_types),
+            "textQuery": text_query,
+        }
+        window = _day_window(date)
+        if window:
+            market_filter["marketStartTime"] = window
+        payload = {
+            "filter": market_filter,
+            "maxResults": max_results,
+            "marketProjection": ["EVENT", "MARKET_DESCRIPTION", "MARKET_START_TIME"],
+            "sort": "FIRST_TO_START",
+        }
+        return self._post("/listMarketCatalogue/", payload)
+
+
+def client_from_env() -> Client:
+    """Build a Client from the BETFAIR_* environment variables."""
+    return Client()
+
+
+def resolve_tips(tips, client, date: Optional[str] = None
+                 ) -> Tuple[int, List[Tuple[str, str]]]:
+    """Fill each tip's ``market_id`` from Betfair. One catalogue call per event.
+
+    Returns (resolved_count, misses) where misses is [(event_name, market_type)]
+    for selections we couldn't map — logged by the caller so aliases can be added.
+    Tips that already carry a market_id are left untouched.
+    """
+    by_event: Dict[str, list] = {}
+    for tip in tips:
+        by_event.setdefault(tip.event_name, []).append(tip)
+
+    resolved = 0
+    misses: List[Tuple[str, str]] = []
+    for event_name, group in by_event.items():
+        try:
+            home, away = split_event(event_name)
+        except ValueError:
+            misses.extend((event_name, t.market_type) for t in group)
+            continue
+        market_types = sorted({t.market_type for t in group})
+        markets = client.list_market_catalogue(
+            text_query=f"{home} {away}", market_types=market_types, date=date)
+        index = catalogue_index(markets)
+        for tip in group:
+            if tip.market_id:
+                continue
+            market_id = match_market_id(index, tip.event_name, tip.market_type)
+            if market_id:
+                tip.market_id = market_id
+                resolved += 1
+            else:
+                misses.append((tip.event_name, tip.market_type))
+    return resolved, misses

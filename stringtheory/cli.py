@@ -31,9 +31,9 @@ import json
 import sys
 from typing import Optional, Tuple
 
-from . import (betfair, bfbm, campaign as campaign_mod, evaluate, geography,
-               gsheet, hedging, inplay, journal, notify, notify_email, numbers,
-               positions, runner, shortlist, staking)
+from . import (betfair, betfair_markets, bfbm, campaign as campaign_mod,
+               evaluate, geography, gsheet, hedging, inplay, journal, notify,
+               notify_email, numbers, positions, runner, shortlist, staking)
 
 
 def _parse_pair(text: Optional[str]) -> Tuple[Optional[float], Optional[float]]:
@@ -484,6 +484,26 @@ def cmd_scout(args) -> int:
                             min_score=args.min_score, top=args.top,
                             include_unders=args.include_unders,
                             markets=_parse_markets(args.markets))
+
+    # Resolve real Betfair MarketIds so BFBM can fire (it won't place a bet
+    # without one). Needs a BETFAIR_APP_KEY + login in the environment; if they
+    # aren't set, we skip quietly and publish with blank ids. A resolve failure
+    # (e.g. Cloudflare blocks a datacentre IP) never sinks the run.
+    import os
+    if os.environ.get("BETFAIR_APP_KEY") and not getattr(args, "no_market_ids", False):
+        try:
+            client = betfair_markets.client_from_env()
+            n_ids, misses = betfair_markets.resolve_tips(
+                feed.tips, client, date=_resolve_date(getattr(args, "date", None)))
+            print(f"[scout {stamp}] resolved {n_ids} Betfair MarketId(s).",
+                  file=sys.stderr)
+            for ev, mt in misses:
+                print(f"[marketid-miss] {ev} / {mt} — add an alias if this recurs.",
+                      file=sys.stderr)
+        except Exception as exc:
+            print(f"[scout {stamp}] MarketId resolve failed ({exc}) — "
+                  "publishing with blank ids.", file=sys.stderr)
+
     summary = runner.scout_summary(feed)
 
     publish_failed = False
@@ -512,6 +532,36 @@ def cmd_scout(args) -> int:
         print(f"[skipped] {match}: {reason}", file=sys.stderr)
     # Non-zero when a requested publish failed, so a scheduler/log flags it.
     return 1 if publish_failed else 0
+
+
+def cmd_betfair_check(args) -> int:
+    """Resolve fixtures to Betfair MarketIds and print them — no publish.
+
+    A quick on-the-Mac check that the delayed app key + login work and that our
+    team-name matching lines up with Betfair's markets. Exit 1 if any miss.
+    """
+    if getattr(args, "date", None):
+        try:
+            fixtures = _fetch_live(args.date, getattr(args, "source", "apifootball"))
+        except Exception as exc:
+            print(f"Live fetch failed ({exc}).", file=sys.stderr)
+            return 2
+    else:
+        fixtures = shortlist.load_fixtures_json(args.file)
+    feed = runner.bfbm_feed(fixtures, provider=args.provider, goals_line=args.goals_line,
+                            min_score=args.min_score, top=args.top,
+                            include_unders=args.include_unders,
+                            markets=_parse_markets(args.markets))
+    client = betfair_markets.client_from_env()
+    n_ids, misses = betfair_markets.resolve_tips(
+        feed.tips, client, date=_resolve_date(getattr(args, "date", None)))
+    for tip in feed.tips:
+        tag = tip.market_id or "— NO MATCH —"
+        print(f"{tip.event_name:<34} {tip.market_type:<16} "
+              f"{tip.selection_name:<22} {tag}")
+    print(f"\nResolved {n_ids}/{len(feed.tips)} MarketId(s); {len(misses)} miss(es).",
+          file=sys.stderr)
+    return 0 if not misses else 1
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -718,9 +768,26 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--worksheet", default="", help="Sheet tab (blank = first/default tab)")
     sc.add_argument("--credentials", default="service_account.json",
                     help="Path to the Google service-account JSON key")
+    sc.add_argument("--no-market-ids", action="store_true", dest="no_market_ids",
+                    help="Skip Betfair MarketId resolution (publish blank ids)")
     sc.add_argument("--notify", choices=["none", "email", "telegram"], default="none",
                     help="One daily ping of the slate (default none: the Sheet is the output)")
     sc.set_defaults(func=cmd_scout)
+
+    bc = sub.add_parser("betfair-check",
+                        help="Resolve fixtures to Betfair MarketIds and print (no publish)")
+    bc.add_argument("--date", help="YYYY-MM-DD live fetch (default: cached --file)")
+    bc.add_argument("--source", choices=["apifootball", "footballdata"],
+                    default="apifootball")
+    bc.add_argument("--file", default="data/fixtures_sample.json",
+                    help="Cached fixtures JSON")
+    bc.add_argument("--provider", default="STRING")
+    bc.add_argument("--goals-line", default="O0.5", dest="goals_line")
+    bc.add_argument("--min-score", type=float, default=55.0, dest="min_score")
+    bc.add_argument("--top", type=int, default=12)
+    bc.add_argument("--include-unders", action="store_true", dest="include_unders")
+    bc.add_argument("--markets", default="goals,match_odds")
+    bc.set_defaults(func=cmd_betfair_check)
 
     return p
 
