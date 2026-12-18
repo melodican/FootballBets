@@ -37,3 +37,28 @@ def test_resolved_date_has_four_digit_year_for_season_slice():
     # it verbatim and raise ValueError('toda'), falling back to demo data.
     resolved = cli._resolve_date("today")
     assert int(resolved[:4]) >= 2024
+
+
+def test_cmd_scout_never_publishes_on_live_fetch_failure(monkeypatch):
+    """A failed live fetch must leave the Sheet untouched — never publish demo
+    fixtures to a live betting feed. Exit code is non-zero so the log flags it."""
+    import types
+
+    published = []
+
+    def boom(*a, **k):
+        raise RuntimeError("api down / no key")
+
+    monkeypatch.setattr(cli, "_fetch_live", boom)
+    monkeypatch.setattr(cli.gsheet, "publish_feed",
+                        lambda *a, **k: published.append(a))
+
+    args = types.SimpleNamespace(
+        date="2026-12-18", source="apifootball", sheet_id="SHEET_ID",
+        worksheet="", credentials="x", provider="STRING", goals_line="05",
+        min_score=55, top=12, include_unders=False,
+        markets="goals,match_odds", notify="none")
+
+    rc = cli.cmd_scout(args)
+    assert rc == 2
+    assert published == []  # nothing written to the Sheet

@@ -461,7 +461,25 @@ def cmd_scout(args) -> int:
     import datetime
     stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
     print(f"[scout {stamp}] starting", file=sys.stderr)
-    fixtures = _load_fixtures(args)
+
+    # Scout PUBLISHES to the live Sheet that BFBM reads, so — unlike the
+    # read-only shortlist/morning commands — it must NEVER fall back to the
+    # bundled demo fixtures when a live fetch fails. Feeding fake games to a
+    # live betting bot is the one thing we cannot allow. On any fetch failure,
+    # publish nothing and exit non-zero so the scheduler/log flags it loudly.
+    if getattr(args, "date", None):
+        try:
+            fixtures = _fetch_live(args.date, getattr(args, "source", "apifootball"))
+        except Exception as exc:
+            print(f"[scout {stamp}] LIVE FETCH FAILED ({exc}). "
+                  "Sheet left untouched — nothing published.", file=sys.stderr)
+            return 2
+    elif getattr(args, "file", None):
+        fixtures = shortlist.load_fixtures_json(args.file)
+    else:
+        print(f"[scout {stamp}] no --date or --file given; nothing to do.",
+              file=sys.stderr)
+        return 2
     feed = runner.bfbm_feed(fixtures, provider=args.provider, goals_line=args.goals_line,
                             min_score=args.min_score, top=args.top,
                             include_unders=args.include_unders,
