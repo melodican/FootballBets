@@ -358,32 +358,52 @@ def cmd_campaign(args) -> int:
 
 
 def cmd_bfbm(args) -> int:
-    """Turn S.T.R.I.N.G selections into a BF Bot Manager import CSV."""
-    tips = []
-    for spec in args.pick or []:
-        parts = [p.strip() for p in spec.split("|")]
-        if len(parts) < 2:
-            print(f"Bad --pick {spec!r}; expected "
-                  f"'Home v Away|MARKET[|BACK/LAY[|MarketId]]'", file=sys.stderr)
-            return 1
-        event, market = parts[0], parts[1]
-        bet_type = parts[2] if len(parts) > 2 and parts[2] else "BACK"
-        market_id = parts[3] if len(parts) > 3 else ""
-        try:
-            tips.append(bfbm.make_tip(args.provider, event, market,
-                                      bet_type=bet_type, market_id=market_id))
-        except ValueError as exc:
-            print(f"Skipping {spec!r}: {exc}", file=sys.stderr)
-            return 1
+    """Emit a BF Bot Manager import CSV — from the Scout, or from manual picks.
+
+    With --pick specs: build those rows directly.
+    Otherwise: run the Scout over the fixtures (live --date or --file) and feed
+    the on-method shortlist straight through the bridge.
+    """
+    skipped = []
+    if args.pick:
+        tips = []
+        for spec in args.pick:
+            parts = [p.strip() for p in spec.split("|")]
+            if len(parts) < 2:
+                print(f"Bad --pick {spec!r}; expected "
+                      f"'Home v Away|MARKET[|BACK/LAY[|MarketId]]'", file=sys.stderr)
+                return 1
+            event, market = parts[0], parts[1]
+            bet_type = parts[2] if len(parts) > 2 and parts[2] else "BACK"
+            market_id = parts[3] if len(parts) > 3 else ""
+            try:
+                tips.append(bfbm.make_tip(args.provider, event, market,
+                                          bet_type=bet_type, market_id=market_id))
+            except ValueError as exc:
+                print(f"Skipping {spec!r}: {exc}", file=sys.stderr)
+                return 1
+    else:
+        fixtures = _load_fixtures(args)
+        feed = runner.bfbm_feed(fixtures, provider=args.provider,
+                                goals_line=args.goals_line, min_score=args.min_score,
+                                top=args.top, include_unders=args.include_unders)
+        tips, skipped = feed.tips, feed.skipped
+
     if not tips:
-        print("No picks. Add --pick 'Home v Away|MARKET[|BACK/LAY[|MarketId]]' "
-              f"(markets: {', '.join(bfbm.known_markets())}).", file=sys.stderr)
+        print("No tips. Give --pick specs, or a fixtures source (--date/--file) "
+              "with on-method games above --min-score.", file=sys.stderr)
+        if skipped:
+            for match, reason in skipped:
+                print(f"  skipped {match}: {reason}", file=sys.stderr)
         return 1
+
     if args.out:
         bfbm.write_csv(tips, args.out)
         print(f"Wrote {len(tips)} tip(s) -> {args.out}")
     else:
         print(bfbm.to_csv(tips), end="")
+    for match, reason in skipped:
+        print(f"[skipped] {match}: {reason}", file=sys.stderr)
     return 0
 
 
@@ -543,12 +563,24 @@ def build_parser() -> argparse.ArgumentParser:
     cm.add_argument("--path", default=campaign_mod.DEFAULT_PATH)
     cm.set_defaults(func=cmd_campaign)
 
-    bf = sub.add_parser("bfbm", help="Emit a BF Bot Manager tips CSV from selections")
+    bf = sub.add_parser("bfbm", help="Emit a BF Bot Manager tips CSV (from the Scout, or manual picks)")
     bf.add_argument("--provider", default="STRING",
                     help="BFBM provider/tipster name (routes tips to a strategy)")
     bf.add_argument("--pick", action="append",
-                    help="'Home v Away|MARKET[|BACK/LAY[|MarketId]]' (repeatable). "
+                    help="Manual: 'Home v Away|MARKET[|BACK/LAY[|MarketId]]' (repeatable). "
                          "MARKET e.g. O0.5, O1.5, O2.5, HOME, AWAY, DRAW, BTTS")
+    bf.add_argument("--date", help="Scout mode: YYYY-MM-DD for a live fetch")
+    bf.add_argument("--source", choices=["apifootball", "footballdata"], default="apifootball",
+                    help="Scout live data source (footballdata or apifootball)")
+    bf.add_argument("--file", default="data/fixtures_sample.json",
+                    help="Scout mode: cached fixtures JSON (used when no --pick)")
+    bf.add_argument("--goals-line", default="O0.5", dest="goals_line",
+                    help="Scout mode: goals market to back (default O0.5)")
+    bf.add_argument("--min-score", type=float, default=55.0, dest="min_score",
+                    help="Scout mode: min watch score to feed a game")
+    bf.add_argument("--top", type=int, default=12, help="Scout mode: max games")
+    bf.add_argument("--include-unders", action="store_true", dest="include_unders",
+                    help="Scout mode: also feed unders-lean games (off by default)")
     bf.add_argument("--out", help="Write CSV to this path (default: stdout)")
     bf.set_defaults(func=cmd_bfbm)
 

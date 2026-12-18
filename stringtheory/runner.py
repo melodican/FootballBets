@@ -20,7 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
 
-from . import inplay, shortlist
+from . import bfbm, inplay, shortlist
 from .inplay import LiveRead, LiveStats
 from .shortlist import Fixture, ShortlistItem
 
@@ -65,6 +65,42 @@ def morning_message(fixtures: List[Fixture], top: int = 8,
                     min_score: float = 0.0) -> str:
     """The Telegram 'Watch These Games' push (thin wrapper, kept here for Oracle)."""
     return shortlist.format_telegram(fixtures, top=top, min_score=min_score)
+
+
+@dataclass
+class BfbmFeed:
+    """The Scout's daily output, ready for BF Bot Manager."""
+    tips: List["bfbm.Tip"]
+    skipped: List[tuple]              # (match, reason) for games left out of the feed
+
+
+def bfbm_feed(fixtures: List[Fixture], provider: str = "STRING",
+              goals_line: str = "O0.5", min_score: float = 55.0,
+              top: int = 12, include_unders: bool = False) -> BfbmFeed:
+    """Turn today's on-method shortlist into BF Bot Manager import tips.
+
+    GOALS games -> back the goals line (the green-on-the-goal trade Glen runs).
+    UNDERS games (e.g. Japan) are the opposite shape — a goal goes AGAINST the
+    bet — so they don't fit a 'hedge on the goal' strategy and are left out of
+    the auto-feed (flagged for manual review) unless ``include_unders`` is set.
+
+    The Scout knows API-Football fixture ids, not Betfair MarketIds, so MarketId
+    is left blank and BFBM auto-loads each market by EventName + MarketType.
+    """
+    items = shortlist.build_shortlist(fixtures, min_score=min_score)[:top]
+    tips: List[bfbm.Tip] = []
+    skipped: List[tuple] = []
+    for it in items:
+        is_unders = "UNDERS" in it.angle
+        if is_unders and not include_unders:
+            skipped.append((it.match, "unders lean — manual only (goal goes against)"))
+            continue
+        market = "U2.5" if is_unders else goals_line
+        try:
+            tips.append(bfbm.make_tip(provider, it.match, market, bet_type="BACK"))
+        except ValueError as exc:
+            skipped.append((it.match, str(exc)))
+    return BfbmFeed(tips=tips, skipped=skipped)
 
 
 def read_target(target: WatchTarget, stats: LiveStats) -> LiveRead:

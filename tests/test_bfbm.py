@@ -88,3 +88,66 @@ def test_cli_bfbm_emits_csv(tmp_path, capsys):
 def test_cli_bfbm_bad_pick_fails(capsys):
     rc = main(["bfbm", "--pick", "NoTeams|CORRECT_SCORE"])
     assert rc == 1
+
+
+# --- Scout -> bridge feed ----------------------------------------------------
+
+def _fx(home, away, country="England", comp="league", hr=1, ar=20,
+        hgf=30, hga=8, agf=8, aga=30, hform="WWWWW", aform="LLLLL"):
+    from stringtheory.shortlist import Fixture, TeamForm
+    return Fixture(
+        league_name="Test", country=country, competition_type=comp,
+        home=TeamForm(name=home, rank=hr, played=15, goals_for=hgf,
+                      goals_against=hga, form=hform),
+        away=TeamForm(name=away, rank=ar, played=15, goals_for=agf,
+                      goals_against=aga, form=aform),
+        fixture_id=1001,
+    )
+
+
+def test_feed_backs_goals_line_for_goals_games():
+    from stringtheory import runner
+    feed = runner.bfbm_feed([_fx("Top", "Bottom")], provider="STRING",
+                            goals_line="O0.5", min_score=0.0)
+    assert len(feed.tips) == 1
+    tip = feed.tips[0]
+    assert tip.event_name == "Top v Bottom"
+    assert tip.market_type == "OVER_UNDER_05"
+    assert tip.selection_name == "Over 0.5 Goals"
+    assert tip.bet_type == "BACK"
+    assert tip.market_id == ""          # Scout doesn't know the Betfair id
+
+
+def test_feed_skips_unders_by_default():
+    from stringtheory import runner
+    # Japan leans UNDERS in geography; low goals expectancy reinforces it.
+    feed = runner.bfbm_feed(
+        [_fx("JTop", "JBottom", country="Japan", hgf=12, hga=10, agf=9, aga=14)],
+        min_score=0.0)
+    assert feed.tips == []
+    assert feed.skipped and "unders" in feed.skipped[0][1].lower()
+
+
+def test_feed_skips_off_method_competitions():
+    from stringtheory import runner
+    feed = runner.bfbm_feed([_fx("A", "B", comp="cup")], min_score=0.0)
+    assert feed.tips == []
+
+
+def test_cli_bfbm_scout_mode_from_file(tmp_path):
+    import json
+    from stringtheory.shortlist import load_fixtures_json  # noqa: F401
+    fixtures = [{
+        "league_name": "Test", "country": "England", "competition_type": "league",
+        "fixture_id": 7, "home": {"name": "Top", "rank": 1, "played": 15,
+                                   "goals_for": 32, "goals_against": 8, "form": "WWWWW"},
+        "away": {"name": "Bottom", "rank": 20, "played": 15,
+                 "goals_for": 8, "goals_against": 33, "form": "LLLLL"},
+    }]
+    fx_path = tmp_path / "fx.json"
+    fx_path.write_text(json.dumps(fixtures), encoding="utf-8")
+    out = tmp_path / "tips.csv"
+    rc = main(["bfbm", "--file", str(fx_path), "--min-score", "0", "--out", str(out)])
+    assert rc == 0
+    body = out.read_text(encoding="utf-8")
+    assert "Top v Bottom,,OVER_UNDER_05,Over 0.5 Goals,BACK" in body
