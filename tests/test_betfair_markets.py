@@ -67,9 +67,10 @@ class _FakeClient:
 
     def list_market_catalogue(self, text_query, market_types, date=None):
         self.calls.append((text_query, tuple(market_types), date))
-        first_word = text_query.split()[0] if text_query.split() else ""
+        words = text_query.lower().split()
+        first_word = words[0] if words else ""
         return [m for m in self.markets
-                if first_word and first_word in (m.get("event") or {}).get("name", "")]
+                if first_word and first_word in (m.get("event") or {}).get("name", "").lower()]
 
 
 def test_resolve_tips_fills_market_ids():
@@ -93,6 +94,17 @@ def test_resolve_tips_records_misses():
     assert resolved == 0
     assert misses == [("Real Madrid v Barcelona", "OVER_UNDER_05")]
     assert tips[0].market_id == ""
+
+
+def test_resolve_query_is_accent_folded():
+    # the Betfair search query must be accent-free (and alias-applied), or an
+    # event like "Bayern München" never matches Betfair's "Bayern Munich".
+    tip = bfbm.make_tip("STRING", "Bayern München v Werder Bremen", "HOME")
+    client = _FakeClient(_CATALOGUE)
+    bfm.resolve_tips([tip], client, date="2026-12-19")
+    query = client.calls[0][0]
+    assert "münchen" not in query.lower()
+    assert "munich" in query
 
 
 def test_resolve_tips_leaves_existing_ids():

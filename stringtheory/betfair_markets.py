@@ -173,7 +173,7 @@ class Client:
     # --- endpoints ---
     def list_market_catalogue(self, text_query: str, market_types: List[str],
                               date: Optional[str] = None,
-                              max_results: int = 100) -> List[dict]:
+                              max_results: int = 200) -> List[dict]:
         market_filter = {
             "eventTypeIds": [SOCCER_EVENT_TYPE],
             "marketTypeCodes": list(market_types),
@@ -217,8 +217,11 @@ def resolve_tips(tips, client, date: Optional[str] = None
             misses.extend((event_name, t.market_type) for t in group)
             continue
         market_types = sorted({t.market_type for t in group})
+        # Search Betfair with accent-folded, alias-applied names, else an event
+        # like "Bayern München" never matches Betfair's "Bayern Munich".
+        query = f"{_normalise_team(home)} {_normalise_team(away)}".strip()
         markets = client.list_market_catalogue(
-            text_query=f"{home} {away}", market_types=market_types, date=date)
+            text_query=query, market_types=market_types, date=date)
         index = catalogue_index(markets)
         for tip in group:
             if tip.market_id:
