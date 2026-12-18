@@ -69,7 +69,33 @@ Without `--date` it reads a cached `--file` of fixtures, so you can dry-run offl
 5. **Email ping (optional):** set `SMTP_USER` / `SMTP_PASS` (a Gmail **App
    Password**, not your login) and `NOTIFY_EMAIL_TO` as env vars; or skip it and
    just read the Sheet (`--notify none`).
-6. **Schedule it:** a `cron` / `launchd` job runs the daily command each morning.
+6. **Schedule it:** see *Scheduling* below — a `launchd` job runs it each morning.
+
+## Scheduling (runs itself every morning)
+
+Three files in the repo do this; nothing secret is committed.
+
+1. **Config** (outside git):
+   ```
+   mkdir -p ~/.config/string
+   cp config/string.env.example ~/.config/string/string.env
+   chmod 600 ~/.config/string/string.env      # then fill it in
+   ```
+2. **The wrapper** `scripts/scout_daily.sh` loads that config, runs the Scout,
+   logs every run to `~/.local/state/string/scout.log`, and exits non-zero (for
+   the scheduler) if a publish fails — it never crashes the Mac. Test it by hand:
+   ```
+   bash scripts/scout_daily.sh ; tail ~/.local/state/string/scout.log
+   ```
+3. **The launchd job** `scripts/com.glen.string-scout.plist` fires it daily at
+   08:30 (edit the two `/Users/CHANGE_ME` paths first):
+   ```
+   cp scripts/com.glen.string-scout.plist ~/Library/LaunchAgents/
+   launchctl load ~/Library/LaunchAgents/com.glen.string-scout.plist
+   launchctl start com.glen.string-scout      # run once now to check
+   ```
+   If the Mac was asleep at 08:30, launchd runs it on wake. Add more blocks under
+   `StartCalendarInterval` for extra runs (e.g. a midday refresh).
 
 ## Data feed
 

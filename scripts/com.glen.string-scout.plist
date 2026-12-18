@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  launchd job: run the Scout every morning on the Mac.
+
+  Install (edit the two /Users/CHANGE_ME paths first):
+    cp scripts/com.glen.string-scout.plist ~/Library/LaunchAgents/
+    launchctl load  ~/Library/LaunchAgents/com.glen.string-scout.plist
+    launchctl start com.glen.string-scout        # run once now to test
+
+  Change / remove:
+    launchctl unload ~/Library/LaunchAgents/com.glen.string-scout.plist
+
+  It runs at 08:30 daily; if the Mac was asleep then, launchd runs it on wake.
+  Add more <dict> blocks under StartCalendarInterval for extra runs (e.g. a
+  midday refresh). Logs go to ~/.local/state/string/scout.log.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.glen.string-scout</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/CHANGE_ME/FootballBets/scripts/scout_daily.sh</string>
+    </array>
+
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>8</integer>
+        <key>Minute</key>
+        <integer>30</integer>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <false/>
+
+    <key>StandardOutPath</key>
+    <string>/Users/CHANGE_ME/.local/state/string/launchd.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/CHANGE_ME/.local/state/string/launchd.err.log</string>
+</dict>
+</plist>

@@ -429,21 +429,27 @@ def cmd_scout(args) -> int:
     The Sheet is the real output; the notification covers only the one daily
     'here's the slate' moment, since Betfair alerts Glen once a bet fires.
     """
+    import datetime
+    stamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    print(f"[scout {stamp}] starting", file=sys.stderr)
     fixtures = _load_fixtures(args)
     feed = runner.bfbm_feed(fixtures, provider=args.provider, goals_line=args.goals_line,
                             min_score=args.min_score, top=args.top,
                             include_unders=args.include_unders)
     summary = runner.scout_summary(feed)
 
+    publish_failed = False
     if args.sheet_id:
         try:
             n = gsheet.publish_feed(feed.tips, args.sheet_id, args.worksheet, args.credentials)
-            print(f"Published {n} tip(s) to the Sheet.", file=sys.stderr)
+            print(f"[scout {stamp}] published {n} tip(s) to the Sheet.", file=sys.stderr)
         except ImportError:
             print("Publishing needs gspread on this machine:  pip install gspread",
                   file=sys.stderr)
+            publish_failed = True
         except Exception as exc:  # creds/network live only on the mini
             print(f"Sheet publish failed ({exc}).", file=sys.stderr)
+            publish_failed = True
 
     print(summary)
 
@@ -456,7 +462,8 @@ def cmd_scout(args) -> int:
 
     for match, reason in feed.skipped:
         print(f"[skipped] {match}: {reason}", file=sys.stderr)
-    return 0
+    # Non-zero when a requested publish failed, so a scheduler/log flags it.
+    return 1 if publish_failed else 0
 
 
 def build_parser() -> argparse.ArgumentParser:
