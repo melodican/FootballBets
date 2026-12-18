@@ -31,8 +31,9 @@ import json
 import sys
 from typing import Optional, Tuple
 
-from . import (betfair, campaign as campaign_mod, evaluate, geography, hedging,
-               inplay, journal, notify, numbers, positions, runner, shortlist, staking)
+from . import (betfair, bfbm, campaign as campaign_mod, evaluate, geography,
+               hedging, inplay, journal, notify, numbers, positions, runner,
+               shortlist, staking)
 
 
 def _parse_pair(text: Optional[str]) -> Tuple[Optional[float], Optional[float]]:
@@ -356,6 +357,36 @@ def cmd_campaign(args) -> int:
     return 0
 
 
+def cmd_bfbm(args) -> int:
+    """Turn S.T.R.I.N.G selections into a BF Bot Manager import CSV."""
+    tips = []
+    for spec in args.pick or []:
+        parts = [p.strip() for p in spec.split("|")]
+        if len(parts) < 2:
+            print(f"Bad --pick {spec!r}; expected "
+                  f"'Home v Away|MARKET[|BACK/LAY[|MarketId]]'", file=sys.stderr)
+            return 1
+        event, market = parts[0], parts[1]
+        bet_type = parts[2] if len(parts) > 2 and parts[2] else "BACK"
+        market_id = parts[3] if len(parts) > 3 else ""
+        try:
+            tips.append(bfbm.make_tip(args.provider, event, market,
+                                      bet_type=bet_type, market_id=market_id))
+        except ValueError as exc:
+            print(f"Skipping {spec!r}: {exc}", file=sys.stderr)
+            return 1
+    if not tips:
+        print("No picks. Add --pick 'Home v Away|MARKET[|BACK/LAY[|MarketId]]' "
+              f"(markets: {', '.join(bfbm.known_markets())}).", file=sys.stderr)
+        return 1
+    if args.out:
+        bfbm.write_csv(tips, args.out)
+        print(f"Wrote {len(tips)} tip(s) -> {args.out}")
+    else:
+        print(bfbm.to_csv(tips), end="")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="stringtheory", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -511,6 +542,15 @@ def build_parser() -> argparse.ArgumentParser:
     cm.add_argument("--note", default="", help="record: free-text note")
     cm.add_argument("--path", default=campaign_mod.DEFAULT_PATH)
     cm.set_defaults(func=cmd_campaign)
+
+    bf = sub.add_parser("bfbm", help="Emit a BF Bot Manager tips CSV from selections")
+    bf.add_argument("--provider", default="STRING",
+                    help="BFBM provider/tipster name (routes tips to a strategy)")
+    bf.add_argument("--pick", action="append",
+                    help="'Home v Away|MARKET[|BACK/LAY[|MarketId]]' (repeatable). "
+                         "MARKET e.g. O0.5, O1.5, O2.5, HOME, AWAY, DRAW, BTTS")
+    bf.add_argument("--out", help="Write CSV to this path (default: stdout)")
+    bf.set_defaults(func=cmd_bfbm)
 
     return p
 
