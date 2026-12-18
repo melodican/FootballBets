@@ -32,8 +32,8 @@ import sys
 from typing import Optional, Tuple
 
 from . import (betfair, bfbm, campaign as campaign_mod, evaluate, geography,
-               hedging, inplay, journal, notify, numbers, positions, runner,
-               shortlist, staking)
+               gsheet, hedging, inplay, journal, notify, numbers, positions,
+               runner, shortlist, staking)
 
 
 def _parse_pair(text: Optional[str]) -> Tuple[Optional[float], Optional[float]]:
@@ -397,10 +397,26 @@ def cmd_bfbm(args) -> int:
                 print(f"  skipped {match}: {reason}", file=sys.stderr)
         return 1
 
+    published = False
+    if args.sheet_id:
+        try:
+            n = gsheet.publish_feed(tips, args.sheet_id, args.worksheet, args.credentials)
+            print(f"Published {n} tip(s) to sheet worksheet '{args.worksheet}'. "
+                  "BFBM polls the published-to-web CSV URL.")
+            published = True
+        except ImportError:
+            print("Publishing needs gspread on this machine:  pip install gspread",
+                  file=sys.stderr)
+            return 1
+        except Exception as exc:  # creds/network live only on the mini
+            print(f"Sheet publish failed ({exc}). Check --credentials and that the "
+                  "sheet is shared with the service account.", file=sys.stderr)
+            return 1
+
     if args.out:
         bfbm.write_csv(tips, args.out)
         print(f"Wrote {len(tips)} tip(s) -> {args.out}")
-    else:
+    elif not published:
         print(bfbm.to_csv(tips), end="")
     for match, reason in skipped:
         print(f"[skipped] {match}: {reason}", file=sys.stderr)
@@ -582,6 +598,11 @@ def build_parser() -> argparse.ArgumentParser:
     bf.add_argument("--include-unders", action="store_true", dest="include_unders",
                     help="Scout mode: also feed unders-lean games (off by default)")
     bf.add_argument("--out", help="Write CSV to this path (default: stdout)")
+    bf.add_argument("--sheet-id", dest="sheet_id",
+                    help="Publish the feed to this Google Sheet id (needs gspread + creds on the mini)")
+    bf.add_argument("--worksheet", default="Tips", help="Sheet tab to write (default: Tips)")
+    bf.add_argument("--credentials", default="service_account.json",
+                    help="Path to the Google service-account JSON key")
     bf.set_defaults(func=cmd_bfbm)
 
     return p

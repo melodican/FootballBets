@@ -1,0 +1,41 @@
+"""Tests for the Scout -> Google Sheet publisher (offline; the live push is a seam)."""
+from __future__ import annotations
+
+from stringtheory import bfbm, gsheet
+
+
+def _tips():
+    return [
+        bfbm.make_tip("STRING", "Top v Bottom", "O0.5"),
+        bfbm.make_tip("STRING", "Frosinone v Lazio", "AWAY"),
+    ]
+
+
+def test_tips_to_rows_header_then_rows():
+    rows = gsheet.tips_to_rows(_tips())
+    assert rows[0] == list(bfbm.COLUMNS)
+    assert len(rows) == 3
+    # Every row has one cell per column, all strings.
+    assert all(len(r) == len(bfbm.COLUMNS) for r in rows)
+    assert all(isinstance(cell, str) for r in rows for cell in r)
+
+
+def test_tips_to_rows_values():
+    rows = gsheet.tips_to_rows(_tips())
+    # Column order: Provider, EventName, MarketId, MarketType, SelectionName, BetType, ...
+    assert rows[1][:6] == ["STRING", "Top v Bottom", "", "OVER_UNDER_05", "Over 0.5 Goals", "BACK"]
+    assert rows[2][3:6] == ["MATCH_ODDS", "Lazio", "BACK"]
+
+
+def test_write_rows_uses_injected_pusher_and_counts_data_rows():
+    captured = []
+    n = gsheet.write_rows(gsheet.tips_to_rows(_tips()), captured.append)
+    assert n == 2                      # data rows, header excluded
+    assert captured and captured[0][0] == list(bfbm.COLUMNS)
+
+
+def test_write_rows_empty_feed_counts_zero():
+    captured = []
+    n = gsheet.write_rows(gsheet.tips_to_rows([]), captured.append)
+    assert n == 0
+    assert captured[0] == [list(bfbm.COLUMNS)]   # header-only
