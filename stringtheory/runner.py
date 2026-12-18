@@ -85,18 +85,30 @@ class BfbmFeed:
         return [e.tip for e in self.entries]
 
 
+DEFAULT_MARKETS = ("goals", "match_odds")
+
+
 def bfbm_feed(fixtures: List[Fixture], provider: str = "STRING",
               goals_line: str = "O0.5", min_score: float = 55.0,
-              top: int = 12, include_unders: bool = False) -> BfbmFeed:
+              top: int = 12, include_unders: bool = False,
+              markets=DEFAULT_MARKETS) -> BfbmFeed:
     """Turn today's on-method shortlist into BF Bot Manager import tips.
 
-    GOALS games -> back the goals line (the green-on-the-goal trade Glen runs).
+    ``markets`` chooses which bets to emit per game — any of:
+      * ``"goals"``      -> back the goals line (``goals_line``, default O0.5):
+                            the green-on-the-goal trade.
+      * ``"match_odds"`` -> back the favourite to win (the Top-vs-Whipping-Boys
+                            play), when the game has a clear favourite.
+    A game that fits both gets a row for each (they run as separate BFBM
+    strategies, distinguished by the MarketType column).
+
     UNDERS games (e.g. Japan) are the opposite shape — a goal goes AGAINST the
-    bet — so they don't fit a 'hedge on the goal' strategy and are left out of
-    the auto-feed (flagged for manual review) unless ``include_unders`` is set.
+    bet — so they're left out of the auto-feed (flagged) unless ``include_unders``
+    is set, and never get a back-the-favourite row.
 
     The Scout knows API-Football fixture ids, not Betfair MarketIds, so MarketId
-    is left blank and BFBM auto-loads each market by EventName + MarketType.
+    is left blank and BFBM auto-loads each market by EventName + MarketType (plus
+    SelectionName — the exact team name — for Match Odds).
     """
     items = shortlist.build_shortlist(fixtures, min_score=min_score)[:top]
     entries: List[FeedEntry] = []
@@ -106,13 +118,29 @@ def bfbm_feed(fixtures: List[Fixture], provider: str = "STRING",
         if is_unders and not include_unders:
             skipped.append((it.match, "unders lean — manual only (goal goes against)"))
             continue
-        market = "U2.5" if is_unders else goals_line
-        try:
-            tip = bfbm.make_tip(provider, it.match, market, bet_type="BACK")
-        except ValueError as exc:
-            skipped.append((it.match, str(exc)))
-            continue
-        entries.append(FeedEntry(tip=tip, score=it.score))
+
+        if "goals" in markets:
+            market = "U2.5" if is_unders else goals_line
+            try:
+                tip = bfbm.make_tip(provider, it.match, market, bet_type="BACK")
+                entries.append(FeedEntry(tip=tip, score=it.score))
+            except ValueError as exc:
+                skipped.append((it.match, str(exc)))
+
+        # Back the favourite to win — only a CLEAR favourite (a real rank gap),
+        # never on unders and never a coin-flip the tie-break merely labelled.
+        home_rank, away_rank = it.fixture.home.rank, it.fixture.away.rank
+        clear_favourite = (it.favourite and not is_unders
+                           and home_rank is not None and away_rank is not None
+                           and home_rank != away_rank)
+        if "match_odds" in markets and clear_favourite:
+            side = "HOME" if it.favourite == it.fixture.home.name else "AWAY"
+            try:
+                tip = bfbm.make_tip(provider, it.match, side, bet_type="BACK")
+                entries.append(FeedEntry(tip=tip, score=it.score))
+            except ValueError as exc:
+                skipped.append((it.match, f"match odds: {exc}"))
+
     return BfbmFeed(entries=entries, skipped=skipped)
 
 

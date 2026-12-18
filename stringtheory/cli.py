@@ -357,6 +357,16 @@ def cmd_campaign(args) -> int:
     return 0
 
 
+def _parse_markets(text: str) -> tuple:
+    """Parse a comma-separated --markets string into a validated tuple."""
+    allowed = {"goals", "match_odds"}
+    picked = tuple(m.strip() for m in (text or "").split(",") if m.strip())
+    bad = [m for m in picked if m not in allowed]
+    if bad:
+        raise SystemExit(f"Unknown market(s) {bad}; choose from {sorted(allowed)}.")
+    return picked or runner.DEFAULT_MARKETS
+
+
 def cmd_bfbm(args) -> int:
     """Emit a BF Bot Manager import CSV — from the Scout, or from manual picks.
 
@@ -386,7 +396,8 @@ def cmd_bfbm(args) -> int:
         fixtures = _load_fixtures(args)
         feed = runner.bfbm_feed(fixtures, provider=args.provider,
                                 goals_line=args.goals_line, min_score=args.min_score,
-                                top=args.top, include_unders=args.include_unders)
+                                top=args.top, include_unders=args.include_unders,
+                                markets=_parse_markets(args.markets))
         tips, skipped = feed.tips, feed.skipped
 
     if not tips:
@@ -435,7 +446,8 @@ def cmd_scout(args) -> int:
     fixtures = _load_fixtures(args)
     feed = runner.bfbm_feed(fixtures, provider=args.provider, goals_line=args.goals_line,
                             min_score=args.min_score, top=args.top,
-                            include_unders=args.include_unders)
+                            include_unders=args.include_unders,
+                            markets=_parse_markets(args.markets))
     summary = runner.scout_summary(feed)
 
     publish_failed = False
@@ -640,6 +652,8 @@ def build_parser() -> argparse.ArgumentParser:
     bf.add_argument("--top", type=int, default=12, help="Scout mode: max games")
     bf.add_argument("--include-unders", action="store_true", dest="include_unders",
                     help="Scout mode: also feed unders-lean games (off by default)")
+    bf.add_argument("--markets", default="goals,match_odds",
+                    help="Scout mode: which markets to feed (goals,match_odds)")
     bf.add_argument("--out", help="Write CSV to this path (default: stdout)")
     bf.add_argument("--sheet-id", dest="sheet_id",
                     help="Publish the feed to this Google Sheet id (needs gspread + creds on the mini)")
@@ -661,6 +675,8 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--top", type=int, default=12, help="Max games")
     sc.add_argument("--include-unders", action="store_true", dest="include_unders",
                     help="Also feed unders-lean games (off by default)")
+    sc.add_argument("--markets", default="goals,match_odds",
+                    help="Which markets to feed (goals,match_odds)")
     sc.add_argument("--sheet-id", dest="sheet_id",
                     help="Publish the feed to this Google Sheet id")
     sc.add_argument("--worksheet", default="", help="Sheet tab (blank = first/default tab)")

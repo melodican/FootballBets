@@ -108,7 +108,7 @@ def _fx(home, away, country="England", comp="league", hr=1, ar=20,
 def test_feed_backs_goals_line_for_goals_games():
     from stringtheory import runner
     feed = runner.bfbm_feed([_fx("Top", "Bottom")], provider="STRING",
-                            goals_line="O0.5", min_score=0.0)
+                            goals_line="O0.5", min_score=0.0, markets=("goals",))
     assert len(feed.tips) == 1
     tip = feed.tips[0]
     assert tip.event_name == "Top v Bottom"
@@ -117,6 +117,36 @@ def test_feed_backs_goals_line_for_goals_games():
     assert tip.bet_type == "BACK"
     assert tip.market_id == ""          # Scout doesn't know the Betfair id
     assert feed.entries[0].score > 0    # confidence carried alongside the tip
+
+
+def test_feed_both_markets_backs_goals_and_favourite():
+    from stringtheory import runner
+    # Top (home, rank 1) is the clear favourite over Bottom (away, rank 20).
+    feed = runner.bfbm_feed([_fx("Top", "Bottom")], min_score=0.0,
+                            markets=("goals", "match_odds"))
+    types = {(t.market_type, t.selection_name) for t in feed.tips}
+    assert ("OVER_UNDER_05", "Over 0.5 Goals") in types
+    assert ("MATCH_ODDS", "Top") in types          # backs the home favourite by name
+    assert len(feed.tips) == 2
+
+
+def test_feed_match_odds_backs_away_favourite():
+    from stringtheory import runner
+    # Make the AWAY side the favourite (rank 1 away vs rank 20 home).
+    fx = _fx("WeakHome", "StrongAway", hr=20, ar=1,
+             hform="LLLLL", aform="WWWWW", hgf=8, hga=30, agf=30, aga=8)
+    feed = runner.bfbm_feed([fx], min_score=0.0, markets=("match_odds",))
+    assert len(feed.tips) == 1
+    assert feed.tips[0].market_type == "MATCH_ODDS"
+    assert feed.tips[0].selection_name == "StrongAway"
+
+
+def test_feed_match_odds_skipped_without_clear_favourite():
+    from stringtheory import runner
+    # Equal ranks -> no favourite -> no match-odds row.
+    fx = _fx("A", "B", hr=10, ar=10, hform="WDLWD", aform="WDLWD")
+    feed = runner.bfbm_feed([fx], min_score=0.0, markets=("match_odds",))
+    assert feed.tips == []
 
 
 def test_scout_summary_format():

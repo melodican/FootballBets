@@ -47,9 +47,15 @@ python3 -m stringtheory scout \
     --notify email        # or: none (just the Sheet) / telegram
 ```
 
-What it does: scouts today's domestic men's leagues → scores S.T.R.I.N.G →
-backs the goals line on GOALS games (unders-lean games are held back) → publishes
-the slate to the Sheet → optionally emails you the one "here's today's slate" ping.
+What it does: scouts today's domestic men's leagues → scores S.T.R.I.N.G → for
+each game emits **Over 0.5 Goals** (the green-on-the-goal banker) **and**, where
+there's a clear favourite, **Match Odds on that favourite** (back the home
+team/favourite) → publishes the slate to the Sheet → optionally emails you the
+one "here's today's slate" ping. Unders-lean games (e.g. Japan) are held back.
+
+Pick markets with `--markets goals,match_odds` (default is both); the two rows
+run as separate BFBM strategies, told apart by the `MarketType` column
+(`OVER_UNDER_05` vs `MATCH_ODDS`).
 
 Without `--date` it reads a cached `--file` of fixtures, so you can dry-run offline.
 
