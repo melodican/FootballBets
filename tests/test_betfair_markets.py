@@ -23,12 +23,19 @@ def test_team_match_handles_contains():
 
 
 _CATALOGUE = [
-    {"marketId": "1.266529405", "event": {"name": "Leeds v Fulham"},
-     "description": {"marketType": "OVER_UNDER_05"}},
-    {"marketId": "1.266529400", "event": {"name": "Leeds v Fulham"},
-     "description": {"marketType": "MATCH_ODDS"}},
-    {"marketId": "1.300000001", "event": {"name": "Bayern Munich v Werder Bremen"},
-     "description": {"marketType": "OVER_UNDER_05"}},
+    {"marketId": "1.266529405", "event": {"name": "Leeds v Fulham", "id": "33999"},
+     "description": {"marketType": "OVER_UNDER_05"},
+     "runners": [{"selectionId": 5851483, "runnerName": "Under 0.5 Goals"},
+                 {"selectionId": 5851482, "runnerName": "Over 0.5 Goals"}]},
+    {"marketId": "1.266529400", "event": {"name": "Leeds v Fulham", "id": "33999"},
+     "description": {"marketType": "MATCH_ODDS"},
+     "runners": [{"selectionId": 1001, "runnerName": "Leeds"},
+                 {"selectionId": 1002, "runnerName": "Fulham"},
+                 {"selectionId": 58805, "runnerName": "The Draw"}]},
+    {"marketId": "1.300000001", "event": {"name": "Bayern Munich v Werder Bremen", "id": "34000"},
+     "description": {"marketType": "OVER_UNDER_05"},
+     "runners": [{"selectionId": 47973, "runnerName": "Over 0.5 Goals"},
+                 {"selectionId": 47972, "runnerName": "Under 0.5 Goals"}]},
     {"marketId": "1.999", "event": {"name": "Leeds v Fulham"}},  # no marketType -> skipped
 ]
 
@@ -59,6 +66,30 @@ def test_match_market_id_miss_returns_none():
     assert bfm.match_market_id(idx, "Real Madrid v Barcelona", "MATCH_ODDS") is None
 
 
+def test_catalogue_entries_captures_ids_and_runners():
+    idx = bfm.catalogue_entries(_CATALOGUE)
+    entry = idx[("leeds", "fulham", "MATCH_ODDS")]
+    assert entry["market_id"] == "1.266529400"
+    assert entry["event_id"] == "33999"
+    assert ("1001", "Leeds") in entry["runners"]
+    assert ("58805", "The Draw") in entry["runners"]
+    # the row with no marketType is skipped
+    assert all(k[2] for k in idx)
+
+
+def test_match_selection_id_exact_and_fuzzy():
+    idx = bfm.catalogue_entries(_CATALOGUE)
+    goals = idx[("leeds", "fulham", "OVER_UNDER_05")]["runners"]
+    odds = idx[("leeds", "fulham", "MATCH_ODDS")]["runners"]
+    # exact, case-insensitive: goals line and the draw
+    assert bfm.match_selection_id(goals, "Over 0.5 Goals") == "5851482"
+    assert bfm.match_selection_id(odds, "The Draw") == "58805"
+    # team fuzzy: "Leeds United" -> Betfair's "Leeds"
+    assert bfm.match_selection_id(odds, "Leeds United") == "1001"
+    # no such runner
+    assert bfm.match_selection_id(odds, "Chelsea") is None
+
+
 class _FakeClient:
     """Returns canned catalogue rows for any query mentioning a known team."""
     def __init__(self, markets):
@@ -73,7 +104,7 @@ class _FakeClient:
                 if first_word and first_word in (m.get("event") or {}).get("name", "").lower()]
 
 
-def test_resolve_tips_fills_market_ids():
+def test_resolve_tips_fills_id_trio():
     tips = [
         bfbm.make_tip("STRING", "Leeds v Fulham", "O0.5"),
         bfbm.make_tip("STRING", "Leeds v Fulham", "HOME"),
@@ -82,8 +113,13 @@ def test_resolve_tips_fills_market_ids():
     resolved, misses = bfm.resolve_tips(tips, client, date="2026-12-19")
     assert resolved == 2
     assert misses == []
-    assert tips[0].market_id == "1.266529405"   # Over 0.5
-    assert tips[1].market_id == "1.266529400"   # Match Odds (Leeds)
+    # Over 0.5 Goals -> market + runner + event ids
+    assert tips[0].market_id == "1.266529405"
+    assert tips[0].selection_id == "5851482"
+    assert tips[0].event_id == "33999"
+    # Match Odds, HOME selection resolves to "Leeds" -> that runner's id
+    assert tips[1].market_id == "1.266529400"
+    assert tips[1].selection_id == "1001"
     assert len(client.calls) == 1               # one call for the event, not per tip
 
 
@@ -94,6 +130,22 @@ def test_resolve_tips_records_misses():
     assert resolved == 0
     assert misses == [("Real Madrid v Barcelona", "OVER_UNDER_05")]
     assert tips[0].market_id == ""
+    assert tips[0].selection_id == ""
+
+
+def test_resolve_tips_market_found_but_runner_missing_is_a_miss():
+    # Market exists but the selection name matches no runner -> still a miss,
+    # because BFBM can't fire without a SelectionId.
+    cat = [{"marketId": "1.5", "event": {"name": "Leeds v Fulham", "id": "9"},
+            "description": {"marketType": "MATCH_ODDS"},
+            "runners": [{"selectionId": 1, "runnerName": "Leeds"},
+                        {"selectionId": 2, "runnerName": "Fulham"}]}]
+    tip = bfbm.make_tip("STRING", "Leeds v Fulham", "DRAW")  # "The Draw" absent
+    client = _FakeClient(cat)
+    resolved, misses = bfm.resolve_tips([tip], client, date="2026-12-19")
+    assert resolved == 0
+    assert misses == [("Leeds v Fulham", "MATCH_ODDS")]
+    assert tip.market_id == "" and tip.selection_id == ""
 
 
 def test_resolve_query_is_accent_folded():

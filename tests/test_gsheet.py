@@ -22,9 +22,10 @@ def test_tips_to_rows_header_then_rows():
 
 def test_tips_to_rows_values():
     rows = gsheet.tips_to_rows(_tips())
-    # Column order: Provider, EventName, MarketId, MarketType, SelectionName, BetType, ...
-    assert rows[1][:6] == ["STRING", "Top v Bottom", "", "OVER_UNDER_05", "Over 0.5 Goals", "BACK"]
-    assert rows[2][3:6] == ["MATCH_ODDS", "Lazio", "BACK"]
+    # Column order: Provider, EventId, MarketId, SelectionId, MarketType, Handicap, BetType.
+    # Ids blank until the Betfair resolver fills them; Handicap defaults to 0.
+    assert rows[1] == ["STRING", "", "", "", "OVER_UNDER_05", "0", "BACK"]
+    assert rows[2] == ["STRING", "", "", "", "MATCH_ODDS", "0", "BACK"]
 
 
 def test_write_rows_uses_injected_pusher_and_counts_data_rows():

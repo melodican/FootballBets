@@ -117,6 +117,77 @@ def match_market_id(index: Dict[Tuple[str, str, str], str],
     return None
 
 
+def catalogue_entries(markets: List[dict]
+                      ) -> Dict[Tuple[str, str, str], dict]:
+    """Build {(home_norm, away_norm, marketType): entry} from a catalogue.
+
+    Richer than :func:`catalogue_index`: each ``entry`` is
+    ``{"market_id", "event_id", "runners"}`` where ``runners`` is a list of
+    ``(selection_id, runner_name)`` — everything BFBM needs to fire a bet by id.
+    Needs the catalogue fetched with the RUNNER_DESCRIPTION projection.
+    """
+    idx: Dict[Tuple[str, str, str], dict] = {}
+    for m in markets:
+        event = (m.get("event") or {}).get("name") or ""
+        event_id = str((m.get("event") or {}).get("id") or "")
+        mtype = (m.get("description") or {}).get("marketType") or ""
+        market_id = m.get("marketId") or ""
+        if not (event and mtype and market_id):
+            continue
+        try:
+            home, away = split_event(event)
+        except ValueError:
+            continue
+        runners: List[Tuple[str, str]] = []
+        for r in (m.get("runners") or []):
+            sid = r.get("selectionId")
+            if sid is None:
+                continue
+            runners.append((str(sid), r.get("runnerName") or ""))
+        idx[(_normalise_team(home), _normalise_team(away), mtype)] = {
+            "market_id": market_id, "event_id": event_id, "runners": runners,
+        }
+    return idx
+
+
+def match_entry(index: Dict[Tuple[str, str, str], dict],
+                event_name: str, market_type: str) -> Optional[dict]:
+    """Find the catalogue entry for one event+market (exact then fuzzy), or None."""
+    try:
+        home, away = split_event(event_name)
+    except ValueError:
+        return None
+    h, a = _normalise_team(home), _normalise_team(away)
+    exact = index.get((h, a, market_type))
+    if exact:
+        return exact
+    for (ih, ia, mt), entry in index.items():
+        if mt == market_type and _team_match(h, ih) and _team_match(a, ia):
+            return entry
+    return None
+
+
+def match_selection_id(runners: List[Tuple[str, str]],
+                       selection_name: str) -> Optional[str]:
+    """Map our selection name to a Betfair runner's SelectionId, or None.
+
+    Exact (case-insensitive) first — covers "Over 0.5 Goals" and "The Draw"
+    verbatim. Then a team-name fuzzy/alias fallback for Match Odds, where the
+    stats feed's spelling may differ from Betfair's runner name.
+    """
+    if not selection_name:
+        return None
+    want = selection_name.strip().lower()
+    for sid, rname in runners:
+        if rname.strip().lower() == want:
+            return sid
+    wteam = _normalise_team(selection_name)
+    for sid, rname in runners:
+        if _team_match(wteam, _normalise_team(rname)):
+            return sid
+    return None
+
+
 def _day_window(date: Optional[str]) -> Optional[dict]:
     """Betfair marketStartTime window for a YYYY-MM-DD date, or None for no limit."""
     if not date:
@@ -185,7 +256,8 @@ class Client:
         payload = {
             "filter": market_filter,
             "maxResults": max_results,
-            "marketProjection": ["EVENT", "MARKET_DESCRIPTION", "MARKET_START_TIME"],
+            "marketProjection": ["EVENT", "MARKET_DESCRIPTION",
+                                 "RUNNER_DESCRIPTION", "MARKET_START_TIME"],
             "sort": "FIRST_TO_START",
         }
         return self._post("/listMarketCatalogue/", payload)
@@ -198,11 +270,14 @@ def client_from_env() -> Client:
 
 def resolve_tips(tips, client, date: Optional[str] = None
                  ) -> Tuple[int, List[Tuple[str, str]]]:
-    """Fill each tip's ``market_id`` from Betfair. One catalogue call per event.
+    """Fill each tip's ``event_id``/``market_id``/``selection_id`` from Betfair.
 
-    Returns (resolved_count, misses) where misses is [(event_name, market_type)]
-    for selections we couldn't map — logged by the caller so aliases can be added.
-    Tips that already carry a market_id are left untouched.
+    One catalogue call per event. For each tip we find the market (by event +
+    market type) AND the runner within it (by selection name), because BFBM bets
+    on the id trio, not names. Returns (resolved_count, misses) where misses is
+    [(event_name, market_type)] for selections we couldn't fully map — logged by
+    the caller so aliases can be added. A tip that already carries a market_id
+    (e.g. a manual override) is left untouched.
     """
     by_event: Dict[str, list] = {}
     for tip in tips:
@@ -222,14 +297,22 @@ def resolve_tips(tips, client, date: Optional[str] = None
         query = f"{_normalise_team(home)} {_normalise_team(away)}".strip()
         markets = client.list_market_catalogue(
             text_query=query, market_types=market_types, date=date)
-        index = catalogue_index(markets)
+        index = catalogue_entries(markets)
         for tip in group:
             if tip.market_id:
                 continue
-            market_id = match_market_id(index, tip.event_name, tip.market_type)
-            if market_id:
-                tip.market_id = market_id
-                resolved += 1
-            else:
+            entry = match_entry(index, tip.event_name, tip.market_type)
+            if not entry:
                 misses.append((tip.event_name, tip.market_type))
+                continue
+            sid = match_selection_id(entry["runners"], tip.selection_name)
+            if not sid:
+                # Market found but the runner didn't match — a half-miss that
+                # still can't be bet, so record it for alias/name attention.
+                misses.append((tip.event_name, tip.market_type))
+                continue
+            tip.market_id = entry["market_id"]
+            tip.selection_id = sid
+            tip.event_id = entry["event_id"]
+            resolved += 1
     return resolved, misses

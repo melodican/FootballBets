@@ -58,11 +58,16 @@ _GOALS_MARKETS = {
 # Match Odds sides -> resolved from the event's team names.
 _MATCH_ODDS_SIDES = {"HOME", "AWAY", "DRAW"}
 
-# The columns we write, in order. Names are BFBM's and case-sensitive.
+# The columns we write, in order. This is BFBM 3.1.x's NATIVE tips format,
+# taken verbatim from its own "Export tips to file" (header-only) output:
+#   "Provider","EventId","MarketId","SelectionId","MarketType","Handicap","BetType"
+# BFBM identifies the exact bet by Betfair *IDs* (MarketId + SelectionId), NOT by
+# event/selection names — a name-based CSV imports 0 rows. So the resolver fills
+# the ids (see betfair_markets.resolve_tips) and we emit this exact column set and
+# order. Names (event/selection) are kept on the Tip for logging, not written.
 COLUMNS = [
-    "Provider", "EventName", "MarketId", "MarketType",
-    "SelectionName", "BetType", "Handicap", "StartTime",
-    "MinPrice", "MaxPrice",
+    "Provider", "EventId", "MarketId", "SelectionId",
+    "MarketType", "Handicap", "BetType",
 ]
 
 
@@ -106,13 +111,21 @@ def resolve_market(market: str, home: str = "", away: str = "") -> tuple[str, st
 
 @dataclass
 class Tip:
-    """One BFBM import row: a selection for BFBM to place and then manage."""
+    """One BFBM import row: a selection for BFBM to place and then manage.
+
+    ``event_name``/``selection_name`` are human-readable and used for resolving
+    and logging; they are NOT written to the CSV. What BFBM actually bets on is
+    the id trio (``event_id``/``market_id``/``selection_id``), filled by the
+    Betfair resolver.
+    """
     provider: str
     event_name: str
     market_type: str
     selection_name: str
     bet_type: str = "BACK"          # BACK or LAY
-    market_id: str = ""             # blank => BFBM auto-loads by EventName + MarketType
+    market_id: str = ""             # Betfair MarketId, e.g. 1.266857690
+    selection_id: str = ""          # Betfair SelectionId (runner id) within that market
+    event_id: str = ""              # Betfair EventId
     handicap: str = ""
     start_time: str = ""            # UTC if supplied; blank is fine for in-play
     min_price: Optional[float] = None
@@ -121,15 +134,12 @@ class Tip:
     def as_record(self) -> dict:
         return {
             "Provider": self.provider,
-            "EventName": self.event_name,
+            "EventId": self.event_id,
             "MarketId": self.market_id,
+            "SelectionId": self.selection_id,
             "MarketType": self.market_type,
-            "SelectionName": self.selection_name,
+            "Handicap": self.handicap or "0",
             "BetType": self.bet_type.upper(),
-            "Handicap": self.handicap,
-            "StartTime": self.start_time,
-            "MinPrice": "" if self.min_price is None else f"{self.min_price:g}",
-            "MaxPrice": "" if self.max_price is None else f"{self.max_price:g}",
         }
 
 

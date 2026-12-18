@@ -55,15 +55,17 @@ def test_to_csv_header_and_row():
     tip = bfbm.make_tip("STRING", "NK Istra v Osijek", "O1.5", bet_type="BACK")
     text = bfbm.to_csv([tip])
     lines = text.strip().splitlines()
-    assert lines[0] == ("Provider,EventName,MarketId,MarketType,SelectionName,"
-                        "BetType,Handicap,StartTime,MinPrice,MaxPrice")
-    assert lines[1].startswith("STRING,NK Istra v Osijek,,OVER_UNDER_15,Over 1.5 Goals,BACK,")
+    # BFBM 3.1.x native id-based format (from its own Export tips to file).
+    assert lines[0] == "Provider,EventId,MarketId,SelectionId,MarketType,Handicap,BetType"
+    # Ids blank until the Betfair resolver fills them; Handicap defaults to 0.
+    assert lines[1] == "STRING,,,,OVER_UNDER_15,0,BACK"
 
 
 def test_to_csv_keeps_market_id_when_supplied():
     tip = bfbm.make_tip("STRING", "A v B", "O0.5", market_id="1.2385687216801")
     text = bfbm.to_csv([tip])
-    assert "1.2385687216801" in text.splitlines()[1]
+    # MarketId is the 3rd column; it must survive verbatim (full precision).
+    assert text.splitlines()[1] == "STRING,,1.2385687216801,,OVER_UNDER_05,0,BACK"
 
 
 def test_lay_bet_type_uppercased():
@@ -81,8 +83,9 @@ def test_cli_bfbm_emits_csv(tmp_path, capsys):
     ])
     assert rc == 0
     body = out.read_text(encoding="utf-8")
-    assert "OVER_UNDER_15,Over 1.5 Goals,BACK" in body
-    assert "MATCH_ODDS,Lazio,BACK" in body
+    # No names in the id-based CSV; market type + bet type still identify the rows.
+    assert "OVER_UNDER_15,0,BACK" in body
+    assert "MATCH_ODDS,0,BACK" in body
 
 
 def test_cli_bfbm_bad_pick_fails(capsys):
@@ -196,4 +199,4 @@ def test_cli_bfbm_scout_mode_from_file(tmp_path):
     rc = main(["bfbm", "--file", str(fx_path), "--min-score", "0", "--out", str(out)])
     assert rc == 0
     body = out.read_text(encoding="utf-8")
-    assert "Top v Bottom,,OVER_UNDER_05,Over 0.5 Goals,BACK" in body
+    assert "STRING,,,,OVER_UNDER_05,0,BACK" in body

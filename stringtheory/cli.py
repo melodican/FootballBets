@@ -485,17 +485,20 @@ def cmd_scout(args) -> int:
                             include_unders=args.include_unders,
                             markets=_parse_markets(args.markets))
 
-    # Resolve real Betfair MarketIds so BFBM can fire (it won't place a bet
-    # without one). Needs a BETFAIR_APP_KEY + login in the environment; if they
-    # aren't set, we skip quietly and publish with blank ids. A resolve failure
-    # (e.g. Cloudflare blocks a datacentre IP) never sinks the run.
+    # Resolve the real Betfair id trio (EventId + MarketId + SelectionId) so BFBM
+    # can fire — it bets on ids, not names, and won't place without them. Needs a
+    # BETFAIR_APP_KEY + login in the environment; if they aren't set we skip
+    # quietly. A resolve failure (e.g. Cloudflare blocks a datacentre IP) never
+    # sinks the run.
     import os
+    resolved_ran = False
     if os.environ.get("BETFAIR_APP_KEY") and not getattr(args, "no_market_ids", False):
         try:
             client = betfair_markets.client_from_env()
             n_ids, misses = betfair_markets.resolve_tips(
                 feed.tips, client, date=_resolve_date(getattr(args, "date", None)))
-            print(f"[scout {stamp}] resolved {n_ids} Betfair MarketId(s).",
+            resolved_ran = True
+            print(f"[scout {stamp}] resolved {n_ids} Betfair id trio(s).",
                   file=sys.stderr)
             for ev, mt in misses:
                 print(f"[marketid-miss] {ev} / {mt} — add an alias if this recurs.",
@@ -506,11 +509,23 @@ def cmd_scout(args) -> int:
 
     summary = runner.scout_summary(feed)
 
+    # BFBM rejects a row without MarketId + SelectionId, so once resolution has
+    # run we publish ONLY fully-resolved rows and hold the rest (already logged as
+    # [marketid-miss]). If resolution didn't run (no key), keep every row so the
+    # sheet isn't silently emptied.
+    publish_tips = feed.tips
+    if resolved_ran:
+        publish_tips = [t for t in feed.tips if t.market_id and t.selection_id]
+        held = len(feed.tips) - len(publish_tips)
+        if held:
+            print(f"[scout {stamp}] holding {held} unresolved row(s) out of the feed.",
+                  file=sys.stderr)
+
     publish_failed = False
     if args.sheet_id:
         try:
-            n = gsheet.publish_feed(feed.tips, args.sheet_id, args.worksheet, args.credentials)
-            print(f"[scout {stamp}] published {n} tip(s) to the Sheet.", file=sys.stderr)
+            n = gsheet.publish_feed(publish_tips, args.sheet_id, args.worksheet, args.credentials)
+            print(f"[scout {stamp}] published {n} fireable tip(s) to the Sheet.", file=sys.stderr)
         except ImportError:
             print("Publishing needs gspread on this machine:  pip install gspread",
                   file=sys.stderr)
@@ -556,7 +571,10 @@ def cmd_betfair_check(args) -> int:
     n_ids, misses = betfair_markets.resolve_tips(
         feed.tips, client, date=_resolve_date(getattr(args, "date", None)))
     for tip in feed.tips:
-        tag = tip.market_id or "— NO MATCH —"
+        if tip.market_id and tip.selection_id:
+            tag = f"mkt {tip.market_id} / sel {tip.selection_id}"
+        else:
+            tag = "— NO MATCH —"
         print(f"{tip.event_name:<34} {tip.market_type:<16} "
               f"{tip.selection_name:<22} {tag}")
     print(f"\nResolved {n_ids}/{len(feed.tips)} MarketId(s); {len(misses)} miss(es).",
