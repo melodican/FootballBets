@@ -10,9 +10,10 @@
   Change / remove:
     launchctl unload ~/Library/LaunchAgents/com.glen.string-scout.plist
 
-  It runs at 08:30 daily; if the Mac was asleep then, launchd runs it on wake.
-  Add more <dict> blocks under StartCalendarInterval for extra runs (e.g. a
-  midday refresh). Logs go to ~/.local/state/string/scout.log.
+  It runs at 08:30, 13:00 and 18:00 daily (StartCalendarInterval holds an array
+  of times); if the Mac was asleep at one, launchd runs it on wake. The morning
+  run has the day's full slate; the midday/evening runs sweep in any fixtures
+  whose Betfair markets opened later. Logs go to ~/.local/state/string/scout.log.
 -->
 <plist version="1.0">
 <dict>
@@ -26,12 +27,26 @@
     </array>
 
     <key>StartCalendarInterval</key>
-    <dict>
-        <key>Hour</key>
-        <integer>8</integer>
-        <key>Minute</key>
-        <integer>30</integer>
-    </dict>
+    <array>
+        <dict>
+            <key>Hour</key>
+            <integer>8</integer>
+            <key>Minute</key>
+            <integer>30</integer>
+        </dict>
+        <dict>
+            <key>Hour</key>
+            <integer>13</integer>
+            <key>Minute</key>
+            <integer>0</integer>
+        </dict>
+        <dict>
+            <key>Hour</key>
+            <integer>18</integer>
+            <key>Minute</key>
+            <integer>0</integer>
+        </dict>
+    </array>
 
     <key>RunAtLoad</key>
     <false/>
