@@ -207,12 +207,30 @@ def cmd_shortlist(args) -> int:
     return 0
 
 
+def _resolve_date(value):
+    """Turn 'today'/'tomorrow'/'yesterday' into an ISO YYYY-MM-DD date.
+
+    An explicit ISO date (or anything else) passes straight through, so the
+    data source always receives a real date to slice the season from.
+    """
+    import datetime
+    key = (value or "today").strip().lower()
+    if key == "today":
+        return datetime.date.today().isoformat()
+    if key == "tomorrow":
+        return (datetime.date.today() + datetime.timedelta(days=1)).isoformat()
+    if key == "yesterday":
+        return (datetime.date.today() - datetime.timedelta(days=1)).isoformat()
+    return value
+
+
 def _fetch_live(date, source="apifootball"):
     """Fetch a day's fixtures + tables from the chosen free/paid data source.
 
     'footballdata' -> football-data.org (free tier: the big leagues).
     'apifootball'  -> API-Football (needs a plan with current-season access).
     """
+    date = _resolve_date(date)
     if source == "footballdata":
         from . import footballdata
         return footballdata.fixtures_for_date(date)
