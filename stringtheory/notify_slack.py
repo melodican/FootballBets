@@ -20,16 +20,49 @@ def configured() -> bool:
     return bool(os.environ.get("SLACK_WEBHOOK_URL"))
 
 
-def send(text: str, *, webhook_url: Optional[str] = None) -> dict:
+def mention_prefix(mention_user_id: Optional[str] = None) -> str:
+    """Return ``"<@ID> "`` for the configured Slack user, or ``""``.
+
+    Slack pushes @mentions to the phone aggressively but is conservative about
+    plain app/webhook posts in a channel (they often never reach mobile, even
+    with 'All new posts' on). Prefixing every alert with the user's mention is
+    what makes each bet actually buzz the pocket. Set ``SLACK_MENTION_USER_ID``
+    (e.g. ``U0CTPNXH58X``) in the environment to turn it on.
+    """
+    uid = (mention_user_id or os.environ.get("SLACK_MENTION_USER_ID") or "").strip()
+    if not uid:
+        return ""
+    # Already in <@...> form? use as-is; else wrap a bare member id.
+    token = uid if uid.startswith("<@") else f"<@{uid}>"
+    return f"{token} "
+
+
+def send(
+    text: str,
+    *,
+    webhook_url: Optional[str] = None,
+    mention: Optional[bool] = None,
+    mention_user_id: Optional[str] = None,
+) -> dict:
     """POST ``text`` to the Slack incoming webhook if configured.
 
     Returns a small status dict ``{"delivered": bool, "via": ..., "text": ...}``.
     Never raises on a missing URL or a network hiccup — a notification must not
     be able to sink the pipeline that fires real bets.
+
+    ``mention`` controls the @mention prefix that forces a mobile push:
+    ``None`` (default) adds it whenever ``SLACK_MENTION_USER_ID`` is set,
+    ``True`` forces it, ``False`` suppresses it. The prefix is skipped if the
+    text already contains the mention, so callers can't double it up.
     """
     webhook_url = webhook_url or os.environ.get("SLACK_WEBHOOK_URL")
     if not webhook_url:
         return {"delivered": False, "via": "relay", "text": text}
+
+    if mention is not False:
+        prefix = mention_prefix(mention_user_id)
+        if prefix and prefix.strip() not in text:
+            text = prefix + text
 
     payload = json.dumps({"text": text}).encode("utf-8")
     req = urllib.request.Request(
