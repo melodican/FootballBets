@@ -332,6 +332,50 @@ class Client:
             from_record += len(batch)
         return orders
 
+    def list_cleared_orders(self, *, bet_status: str = "SETTLED",
+                            settled_from: Optional[str] = None,
+                            settled_to: Optional[str] = None,
+                            event_type_ids: Optional[List[str]] = None,
+                            include_item_description: bool = True,
+                            page_size: int = 500) -> List[dict]:
+        """Settled (cleared) orders on the account — the automation ledger's source.
+
+        Each cleared order carries the EXACT matched price, settled size, gross
+        profit and win/lose outcome, and (with item descriptions) the event /
+        market / runner names — so the ledger needs no manual CSV export. The
+        hedge leg comes back as its own LAY order on the same selection, so the
+        exact green-up price and amount are there too. Paged via moreAvailable;
+        read-only account data, so the delayed key is enough.
+
+        ``settled_from`` / ``settled_to`` are ISO instants (e.g.
+        ``2026-12-19T00:00:00Z``) bounding the settled date.
+        """
+        orders: List[dict] = []
+        from_record = 0
+        while True:
+            payload: dict = {
+                "betStatus": bet_status,
+                "includeItemDescription": include_item_description,
+                "fromRecord": from_record,
+                "recordCount": page_size,
+            }
+            if event_type_ids:
+                payload["eventTypeIds"] = list(event_type_ids)
+            if settled_from or settled_to:
+                rng = {}
+                if settled_from:
+                    rng["from"] = settled_from
+                if settled_to:
+                    rng["to"] = settled_to
+                payload["settledDateRange"] = rng
+            resp = self._post("/listClearedOrders/", payload)
+            batch = resp.get("clearedOrders") or []
+            orders.extend(batch)
+            if not batch or not resp.get("moreAvailable"):
+                break
+            from_record += len(batch)
+        return orders
+
 
 def client_from_env() -> Client:
     """Build a Client from the BETFAIR_* environment variables."""

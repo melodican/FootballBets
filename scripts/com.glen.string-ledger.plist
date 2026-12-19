@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN"
+  "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  com.glen.string-ledger — pull the machine's settled bets into the ledger.
+
+  Runs once a day on the Mac. A 7-day lookback (STRING_LEDGER_LOOKBACK_DAYS in
+  string.env) plus dedup-by-betId means a skipped run never loses a bet: the
+  next run catches up. Install:
+
+    cp scripts/ledger_sync.sh ~/bin/string-ledger.sh      # or any path
+    chmod +x ~/bin/string-ledger.sh
+    # edit the CHANGE_ME paths below, then:
+    cp scripts/com.glen.string-ledger.plist ~/Library/LaunchAgents/
+    launchctl load ~/Library/LaunchAgents/com.glen.string-ledger.plist
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.glen.string-ledger</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/CHANGE_ME/bin/string-ledger.sh</string>
+    </array>
+
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>9</integer>
+        <key>Minute</key>
+        <integer>20</integer>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <false/>
+
+    <key>StandardOutPath</key>
+    <string>/Users/CHANGE_ME/.local/state/string/ledger.launchd.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/CHANGE_ME/.local/state/string/ledger.launchd.log</string>
+</dict>
+</plist>

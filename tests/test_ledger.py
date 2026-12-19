@@ -1,0 +1,93 @@
+"""Tests for the automation ledger (pure mapping / filter / dedup, offline)."""
+from __future__ import annotations
+
+from stringtheory import journal, ledger
+
+
+def _cleared(bet_id, *, side="BACK", price=1.39, size=20.89, profit=8.15,
+             event="Defence Force FC v Club Sando", mtype="OVER_UNDER_05",
+             runner="Over 0.5 Goals", sport="Soccer", ref=None):
+    order = {
+        "betId": bet_id,
+        "side": side,
+        "priceMatched": price,
+        "sizeSettled": size,
+        "profit": profit,
+        "settledDate": "2026-12-19T02:00:00.000Z",
+        "placedDate": "2026-12-19T01:13:56.000Z",
+        "itemDescription": {
+            "eventDesc": event, "marketType": mtype,
+            "runnerDesc": runner, "eventTypeDesc": sport,
+        },
+    }
+    if ref is not None:
+        order["customerStrategyRef"] = ref
+    return order
+
+
+def test_is_machine_order_market_filter():
+    assert ledger.is_machine_order(_cleared("1")) is True              # soccer O0.5
+    assert ledger.is_machine_order(_cleared("2", mtype="MATCH_ODDS")) is True
+    assert ledger.is_machine_order(_cleared("3", sport="Horse Racing")) is False
+    assert ledger.is_machine_order(_cleared("4", mtype="HALF_TIME")) is False
+
+
+def test_is_machine_order_strategy_ref():
+    o = _cleared("5", ref="STRING")
+    assert ledger.is_machine_order(o, strategy_ref="STRING") is True
+    assert ledger.is_machine_order(o, strategy_ref="OTHER") is False
+    # With a ref required, a method-market soccer bet without the ref is excluded.
+    assert ledger.is_machine_order(_cleared("6"), strategy_ref="STRING") is False
+
+
+def test_cleared_to_trade_maps_fields():
+    t = ledger.cleared_to_trade(_cleared("456017727796"))
+    assert t.match == "Defence Force FC v Club Sando"
+    assert t.market == "Over/Under 0.5"
+    assert t.side == "back"
+    assert t.price == 1.39
+    assert t.stake == 20.89
+    assert t.pnl == 8.15
+    assert t.result == "won"
+    assert t.date == "2026-12-19"
+    assert "betId=456017727796" in t.notes
+
+
+def test_new_trades_dedupes_and_filters():
+    orders = [
+        _cleared("111"),                                   # keep
+        _cleared("222", mtype="MATCH_ODDS", runner="Defence Force FC",
+                 side="BACK", price=2.04, profit=-20.89),  # keep (a loss)
+        _cleared("333", sport="Tennis"),                   # drop (not soccer)
+        _cleared("111"),                                   # drop (dup within batch)
+    ]
+    trades = ledger.new_trades(orders, existing_ids={"999"})
+    ids = [t.notes for t in trades]
+    assert len(trades) == 2
+    assert any("betId=111" in n for n in ids)
+    assert any("betId=222" in n for n in ids)
+
+
+def test_new_trades_skips_already_logged():
+    trades = ledger.new_trades([_cleared("111")], existing_ids={"111"})
+    assert trades == []
+
+
+def test_existing_bet_ids_roundtrip(tmp_path):
+    path = str(tmp_path / "ledger.csv")
+    journal.append_trade(ledger.cleared_to_trade(_cleared("A1")), path)
+    journal.append_trade(ledger.cleared_to_trade(_cleared("B2", runner="X")), path)
+    assert ledger.existing_bet_ids(path) == {"A1", "B2"}
+
+
+def test_hedged_trade_nets_out(tmp_path):
+    """Back + lay hedge on the same selection sum to the net P/L in the report."""
+    path = str(tmp_path / "ledger.csv")
+    back = _cleared("B", mtype="MATCH_ODDS", runner="Defence Force FC",
+                    side="BACK", price=2.04, size=20.89, profit=21.72)
+    lay = _cleared("L", mtype="MATCH_ODDS", runner="Defence Force FC",
+                   side="LAY", price=1.43, size=20.89, profit=-9.00)
+    for t in ledger.new_trades([back, lay], existing_ids=set()):
+        journal.append_trade(t, path)
+    summary = journal.summarise(journal.load_trades(path))
+    assert round(summary["profit"], 2) == 12.72  # 21.72 - 9.00 rides on our team

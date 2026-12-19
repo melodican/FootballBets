@@ -31,6 +31,11 @@ _MARKET_LABEL = {
 }
 
 
+def market_label(market_type: str) -> str:
+    """A short human label for a Betfair marketType, e.g. MATCH_ODDS -> Match Odds."""
+    return _MARKET_LABEL.get(market_type) or market_type or "market"
+
+
 def is_matched(order: dict) -> bool:
     """True once any money has been matched on the order."""
     try:

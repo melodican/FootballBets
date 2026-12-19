@@ -32,8 +32,8 @@ import sys
 from typing import Optional, Tuple
 
 from . import (betfair, betfair_markets, betwatch, bfbm, campaign as campaign_mod,
-               evaluate, geography, gsheet, hedging, inplay, journal, notify,
-               notify_email, notify_slack, numbers, positions, runner,
+               evaluate, geography, gsheet, hedging, inplay, journal, ledger,
+               notify, notify_email, notify_slack, numbers, positions, runner,
                shortlist, staking)
 
 
@@ -656,6 +656,42 @@ def cmd_watch_bets(args) -> int:
     return 0
 
 
+def cmd_ledger_sync(args) -> int:
+    """Pull the machine's settled bets from Betfair into the automation ledger.
+
+    Fully hands-off: reads cleared orders (exact prices, sizes, the hedge leg,
+    gross P/L), keeps the automation's, dedupes by betId and appends to a ledger
+    CSV kept separate from Glen's manual trades. Runs on the Mac (Betfair blocks
+    datacentre IPs). Idempotent — safe to run on a schedule.
+    """
+    client = betfair_markets.client_from_env()
+    settled_from = None
+    if getattr(args, "since", None):
+        settled_from = f"{_resolve_date(args.since)}T00:00:00Z"
+    try:
+        orders = client.list_cleared_orders(
+            settled_from=settled_from,
+            event_type_ids=[betfair_markets.SOCCER_EVENT_TYPE])
+    except Exception as exc:  # noqa: BLE001 - login/network live only on the Mac
+        print(f"[ledger] cleared-orders fetch failed ({exc}).", file=sys.stderr)
+        return 2
+
+    existing = ledger.existing_bet_ids(args.path)
+    trades = ledger.new_trades(orders, existing_ids=existing,
+                               strategy_ref=getattr(args, "strategy_ref", None))
+    for trade in trades:
+        journal.append_trade(trade, args.path)
+
+    staked = sum(t.stake for t in trades)
+    pnl = sum(t.pnl for t in trades)
+    print(f"[ledger] added {len(trades)} settled bet(s) "
+          f"(staked £{staked:,.2f}, gross P/L £{pnl:+,.2f}) -> {args.path}",
+          file=sys.stderr)
+    if getattr(args, "report", False):
+        print(journal.format_report(args.path))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="stringtheory", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -894,6 +930,20 @@ def build_parser() -> argparse.ArgumentParser:
     wb.add_argument("--state", help="Seen-bets state file "
                     "(default: ~/.local/state/string/seen_bets.json)")
     wb.set_defaults(func=cmd_watch_bets)
+
+    lsy = sub.add_parser("ledger-sync",
+                         help="Pull the machine's settled bets from Betfair into "
+                              "the automation ledger")
+    lsy.add_argument("--since", help="Only bets settled on/after this date "
+                     "(YYYY-MM-DD, or today/yesterday). Default: all settled.")
+    lsy.add_argument("--path", default=ledger.DEFAULT_LEDGER_PATH,
+                     help="Automation ledger CSV (separate from your manual trades)")
+    lsy.add_argument("--strategy-ref", dest="strategy_ref",
+                     help="Keep only bets with this Betfair customerStrategyRef "
+                          "(if BFBM sets one); default filter is soccer + method markets")
+    lsy.add_argument("--report", action="store_true",
+                     help="Print the performance report after syncing")
+    lsy.set_defaults(func=cmd_ledger_sync)
 
     return p
 
