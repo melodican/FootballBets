@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  launchd job: keep the Betfair bet-watcher running on the Mac.
+
+  Posts a Slack line the instant one of our bets gets matched on the exchange.
+  KeepAlive=true means launchd starts it at load and restarts it if it exits, so
+  it's always watching while the Mac is on.
+
+  Install (edit the two /Users/CHANGE_ME paths first):
+    cp scripts/com.glen.string-betwatch.plist ~/Library/LaunchAgents/
+    launchctl load ~/Library/LaunchAgents/com.glen.string-betwatch.plist
+
+  Stop it (e.g. outside trading hours):
+    launchctl unload ~/Library/LaunchAgents/com.glen.string-betwatch.plist
+
+  Needs BETFAIR_* and SLACK_WEBHOOK_URL in ~/.config/string/string.env.
+  Logs go to ~/.local/state/string/betwatch.log.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.glen.string-betwatch</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>/Users/CHANGE_ME/FootballBets/scripts/betwatch.sh</string>
+    </array>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>KeepAlive</key>
+    <true/>
+
+    <!-- Don't hammer launchd if it fails fast on a bad config: wait 30s between restarts. -->
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+
+    <key>StandardOutPath</key>
+    <string>/Users/CHANGE_ME/.local/state/string/betwatch.out.log</string>
+    <key>StandardErrorPath</key>
+    <string>/Users/CHANGE_ME/.local/state/string/betwatch.err.log</string>
+</dict>
+</plist>

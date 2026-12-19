@@ -305,6 +305,33 @@ class Client:
         }
         return self._post("/listMarketCatalogue/", payload)
 
+    def list_current_orders(self, *, order_projection: str = "ALL",
+                            include_item_description: bool = True,
+                            page_size: int = 100) -> List[dict]:
+        """Every current (open) order on the account, with item descriptions.
+
+        Pages through ``moreAvailable`` so a busy day's orders all come back. Each
+        order carries an ``itemDescription`` (event/market/runner names), so the
+        bet-watcher can post readable lines without a second catalogue call. This
+        is read-only account data, so the free delayed key is enough — reading our
+        own orders needs only a logged-in session, not bet-placing rights.
+        """
+        orders: List[dict] = []
+        from_record = 0
+        while True:
+            resp = self._post("/listCurrentOrders/", {
+                "orderProjection": order_projection,
+                "includeItemDescription": include_item_description,
+                "fromRecord": from_record,
+                "recordCount": page_size,
+            })
+            batch = resp.get("currentOrders") or []
+            orders.extend(batch)
+            if not batch or not resp.get("moreAvailable"):
+                break
+            from_record += len(batch)
+        return orders
+
 
 def client_from_env() -> Client:
     """Build a Client from the BETFAIR_* environment variables."""

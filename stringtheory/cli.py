@@ -31,7 +31,7 @@ import json
 import sys
 from typing import Optional, Tuple
 
-from . import (betfair, betfair_markets, bfbm, campaign as campaign_mod,
+from . import (betfair, betfair_markets, betwatch, bfbm, campaign as campaign_mod,
                evaluate, geography, gsheet, hedging, inplay, journal, notify,
                notify_email, notify_slack, numbers, positions, runner,
                shortlist, staking)
@@ -596,6 +596,66 @@ def cmd_betfair_check(args) -> int:
     return 0 if not misses else 1
 
 
+def cmd_watch_bets(args) -> int:
+    """Poll Betfair for freshly-matched bets and ping Slack the instant one fills.
+
+    Runs on the Mac (Betfair blocks datacentre IPs). On first run it primes the
+    seen-set from the bets already live — so a mid-session start doesn't flood the
+    channel — unless --replay is given. Then each new match is posted once.
+    """
+    import os
+    import time
+    client = betfair_markets.client_from_env()
+    state_path = args.state or os.path.join(
+        os.path.expanduser("~/.local/state/string"), "seen_bets.json")
+    soccer_only = not args.all_sports
+
+    first_run = not os.path.exists(state_path)
+    seen = betwatch.load_seen(state_path)
+    if first_run and not args.replay:
+        try:
+            betwatch.mark_all(client.list_current_orders(), seen,
+                              soccer_only=soccer_only)
+            betwatch.save_seen(state_path, seen)
+            print(f"[betwatch] primed {len(seen)} live bet(s); will ping only NEW "
+                  "matches. Use --replay to announce current ones too.",
+                  file=sys.stderr)
+        except Exception as exc:  # noqa: BLE001 - login/network live only on the Mac
+            print(f"[betwatch] prime failed ({exc}); continuing.", file=sys.stderr)
+
+    def one_pass() -> int:
+        try:
+            orders = client.list_current_orders()
+        except Exception as exc:  # noqa: BLE001 - never let a poll crash the daemon
+            print(f"[betwatch] poll failed ({exc}).", file=sys.stderr)
+            return 0
+        fresh, _ = betwatch.new_matched(orders, seen, soccer_only=soccer_only)
+        for order in fresh:
+            line = betwatch.format_matched(order)
+            print(line)
+            if notify_slack.configured():
+                status = notify_slack.send(line)
+                print(f"[slack] {'posted' if status['delivered'] else status['via']}",
+                      file=sys.stderr)
+        if fresh:
+            betwatch.save_seen(state_path, seen)
+        return len(fresh)
+
+    if args.once or args.interval <= 0:
+        one_pass()
+        return 0
+
+    print(f"[betwatch] watching Betfair bets every {args.interval}s. Ctrl-C to stop.",
+          file=sys.stderr)
+    try:
+        while True:
+            one_pass()
+            time.sleep(args.interval)
+    except KeyboardInterrupt:
+        print("\n[betwatch] stopped.", file=sys.stderr)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="stringtheory", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -820,6 +880,20 @@ def build_parser() -> argparse.ArgumentParser:
     bc.add_argument("--include-unders", action="store_true", dest="include_unders")
     bc.add_argument("--markets", default="goals,match_odds")
     bc.set_defaults(func=cmd_betfair_check)
+
+    wb = sub.add_parser("watch-bets",
+                        help="Watch Betfair for freshly-matched bets and ping Slack")
+    wb.add_argument("--interval", type=int, default=20,
+                    help="Seconds between polls (<=0 or --once = a single pass)")
+    wb.add_argument("--once", action="store_true", help="Single pass then exit")
+    wb.add_argument("--all-sports", action="store_true", dest="all_sports",
+                    help="Ping every matched bet, not just soccer")
+    wb.add_argument("--replay", action="store_true",
+                    help="On first run, also ping bets already matched "
+                         "(default: prime quietly so only NEW matches ping)")
+    wb.add_argument("--state", help="Seen-bets state file "
+                    "(default: ~/.local/state/string/seen_bets.json)")
+    wb.set_defaults(func=cmd_watch_bets)
 
     return p
 
