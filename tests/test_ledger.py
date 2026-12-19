@@ -88,6 +88,70 @@ def test_cleared_to_trade_maps_fields():
     assert "betId=456017727796" in t.notes
 
 
+def test_cleared_to_trade_enriches_from_catalogue():
+    # The real delayed-key shape: itemDescription is empty, so names must come
+    # from the listMarketCatalogue map keyed by marketId.
+    order = {
+        "betId": "C1", "side": "BACK", "priceMatched": 1.62,
+        "sizeSettled": 10.0, "profit": 6.2,
+        "marketId": "1.240", "selectionId": "47999",
+        "settledDate": "2026-12-19T15:00:00.000Z",
+        "itemDescription": None,
+    }
+    catalogue = {
+        "1.240": {
+            "event": "Watford v Bolton",
+            "marketType": "MATCH_ODDS",
+            "runners": {"47999": "Bolton"},
+        }
+    }
+    t = ledger.cleared_to_trade(order, catalogue=catalogue)
+    assert t.match == "Watford v Bolton"
+    assert t.market == "Match Odds"
+    assert "Bolton" in t.notes
+
+
+def test_cleared_to_trade_catalogue_beats_itemdescription():
+    # Catalogue is the trusted source; prefer it over any stale itemDescription.
+    order = _cleared("C2", market_id="1.240", selection_id="47999")
+    catalogue = {
+        "1.240": {"event": "Right Event", "marketType": "MATCH_ODDS",
+                  "runners": {"47999": "Right Runner"}},
+    }
+    t = ledger.cleared_to_trade(order, catalogue=catalogue)
+    assert t.match == "Right Event"
+    assert t.market == "Match Odds"
+    assert "Right Runner" in t.notes
+
+
+def test_cleared_to_trade_falls_back_to_ids_without_names():
+    order = {
+        "betId": "C3", "side": "BACK", "priceMatched": 1.5,
+        "sizeSettled": 5.0, "profit": 2.5,
+        "marketId": "1.999", "selectionId": "12345",
+        "itemDescription": None,
+    }
+    t = ledger.cleared_to_trade(order)              # no catalogue, no desc
+    assert t.match == "?"
+    assert "12345" in t.notes
+
+
+def test_new_trades_passes_catalogue_through():
+    published = {("1.240", "47999")}
+    orders = [{
+        "betId": "C4", "side": "BACK", "priceMatched": 1.62,
+        "sizeSettled": 10.0, "profit": 6.2,
+        "marketId": "1.240", "selectionId": "47999",
+        "itemDescription": None,
+    }]
+    catalogue = {"1.240": {"event": "Watford v Bolton", "marketType": "MATCH_ODDS",
+                           "runners": {"47999": "Bolton"}}}
+    trades = ledger.new_trades(orders, existing_ids=set(),
+                               manifest_keys=published, catalogue=catalogue)
+    assert len(trades) == 1
+    assert trades[0].match == "Watford v Bolton"
+
+
 def test_new_trades_dedupes_and_filters():
     orders = [
         _cleared("111"),                                   # keep

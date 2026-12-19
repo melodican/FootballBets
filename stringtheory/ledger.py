@@ -76,22 +76,31 @@ def is_machine_order(order: dict, *,
     return (desc.get("marketType") or "") in set(market_types)
 
 
-def cleared_to_trade(order: dict) -> journal.Trade:
+def cleared_to_trade(order: dict, *, catalogue: Optional[dict] = None) -> journal.Trade:
     """Map one Betfair cleared order to a journal ``Trade`` (one leg = one row).
 
     A hedged trade yields two rows — the BACK entry and the LAY green-up — each
     with its own exact price/size/profit, so the detail is preserved and the net
     falls straight out of summing P/L by market in the report.
+
+    ``itemDescription`` comes back empty on cleared orders with the delayed app
+    key (the same quirk that blanked the bet-watcher pings), so names are taken
+    from ``catalogue`` — the ``{marketId: {event, marketType, runners}}`` map
+    built by ``betfair_markets.describe_markets`` (listMarketCatalogue) — first,
+    then any itemDescription, then the raw ids as a last resort.
     """
     desc = order.get("itemDescription") or {}
-    event = desc.get("eventDesc") or "?"
-    runner = desc.get("runnerDesc") or str(order.get("selectionId") or "")
+    mkt = (catalogue or {}).get(str(order.get("marketId") or "")) or {}
+    sel_id = str(order.get("selectionId") or "")
+    event = mkt.get("event") or desc.get("eventDesc") or "?"
+    market_type = mkt.get("marketType") or desc.get("marketType") or ""
+    runner = (mkt.get("runners") or {}).get(sel_id) or desc.get("runnerDesc") or sel_id
     bet_id = str(order.get("betId") or "")
     settled = str(order.get("settledDate") or order.get("placedDate") or "")[:10]
 
     kwargs = dict(
         match=event,
-        market=betwatch.market_label(desc.get("marketType") or ""),
+        market=betwatch.market_label(market_type),
         side=(order.get("side") or "back").lower(),
         price=_f(order.get("priceMatched")),
         stake=_f(order.get("sizeSettled")),
@@ -117,13 +126,15 @@ def existing_bet_ids(path: str) -> Set[str]:
 def new_trades(orders: Iterable[dict], *, existing_ids: Set[str],
                market_types: Iterable[str] = METHOD_MARKET_TYPES,
                strategy_ref: Optional[str] = None,
-               manifest_keys: Optional[Set[Tuple[str, str]]] = None
+               manifest_keys: Optional[Set[Tuple[str, str]]] = None,
+               catalogue: Optional[dict] = None
                ) -> List[journal.Trade]:
     """Machine orders not already logged, as Trades — idempotent by betId.
 
     Dedups against ``existing_ids`` (and within the batch), so re-running the
     sync never double-logs a settled bet. See ``is_machine_order`` for how the
     machine-vs-manual filter is decided from ``manifest_keys``/``strategy_ref``.
+    ``catalogue`` enriches event/runner names (see ``cleared_to_trade``).
     """
     seen = set(existing_ids)
     trades: List[journal.Trade] = []
@@ -136,5 +147,5 @@ def new_trades(orders: Iterable[dict], *, existing_ids: Set[str],
                                 manifest_keys=manifest_keys):
             continue
         seen.add(bet_id)
-        trades.append(cleared_to_trade(order))
+        trades.append(cleared_to_trade(order, catalogue=catalogue))
     return trades

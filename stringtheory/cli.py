@@ -731,10 +731,24 @@ def cmd_ledger_sync(args) -> int:
         print(f"[ledger] cleared-orders fetch failed ({exc}).", file=sys.stderr)
         return 2
 
+    # Cleared orders carry no usable names with the delayed key, so enrich
+    # event/runner names from listMarketCatalogue (same fix as the watcher).
+    # Best-effort: names just fall back to ids if the catalogue lookup fails.
+    catalogue = None
+    try:
+        market_ids = sorted({str(o.get("marketId")) for o in orders
+                             if o.get("marketId")})
+        if market_ids:
+            catalogue = client.describe_markets(market_ids)
+    except Exception as exc:  # noqa: BLE001 - names are a nicety, never fatal
+        print(f"[ledger] name enrichment skipped ({exc}); using ids.",
+              file=sys.stderr)
+
     existing = ledger.existing_bet_ids(args.path)
     trades = ledger.new_trades(orders, existing_ids=existing,
                                strategy_ref=strategy_ref,
-                               manifest_keys=manifest_keys)
+                               manifest_keys=manifest_keys,
+                               catalogue=catalogue)
     for trade in trades:
         journal.append_trade(trade, args.path)
 
