@@ -646,8 +646,16 @@ def cmd_watch_bets(args) -> int:
             print(f"[betwatch] poll failed ({exc}).", file=sys.stderr)
             return 0
         fresh, _ = betwatch.new_matched(orders, seen, soccer_only=soccer_only)
+        catalogue = {}
+        if fresh:
+            try:
+                catalogue = client.describe_markets(
+                    [o.get("marketId") for o in fresh])
+            except Exception as exc:  # noqa: BLE001 - names are best-effort
+                print(f"[betwatch] name lookup failed ({exc}); posting with ids.",
+                      file=sys.stderr)
         for order in fresh:
-            line = betwatch.format_matched(order)
+            line = betwatch.format_matched(order, catalogue=catalogue)
             print(line)
             if notify_slack.configured():
                 status = notify_slack.send(line)

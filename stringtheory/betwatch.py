@@ -90,16 +90,27 @@ def mark_all(orders: Iterable[dict], seen: Set[str],
     return seen
 
 
-def format_matched(order: dict) -> str:
+def format_matched(order: dict, *, catalogue: dict = None) -> str:
     """A Slack line for one freshly-matched bet, e.g.::
 
         ✅ Bet live — Defence Force FC v Club Sando · Match Odds · BACK Defence Force FC £20.89 @ 2.04
+
+    Names come from ``catalogue`` (a ``{marketId: {event, marketType, runners}}``
+    lookup from ``Client.describe_markets``) when given — current orders don't
+    carry readable descriptions under the delayed key. Falls back to any order
+    description, then to the raw ids, so a line always renders.
     """
-    desc = order.get("itemDescription") or {}
-    event = desc.get("eventDesc") or "?"
-    mtype = desc.get("marketType") or ""
-    market = _MARKET_LABEL.get(mtype) or desc.get("marketDesc") or mtype or "market"
-    runner = desc.get("runnerDesc") or str(order.get("selectionId") or "")
+    info = (catalogue or {}).get(str(order.get("marketId") or "")) or {}
+    # Current orders use currentItemDescription; cleared use itemDescription.
+    desc = order.get("itemDescription") or order.get("currentItemDescription") or {}
+    sel_id = str(order.get("selectionId") or "")
+    event = info.get("event") or desc.get("eventDesc") or "?"
+    mtype = info.get("marketType") or desc.get("marketType") or ""
+    if mtype:
+        market = market_label(mtype)
+    else:
+        market = desc.get("marketDesc") or "market"
+    runner = (info.get("runners") or {}).get(sel_id) or desc.get("runnerDesc") or sel_id
     side = (order.get("side") or "BACK").upper()
     try:
         size = float(order.get("sizeMatched") or 0)

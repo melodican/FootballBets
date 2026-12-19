@@ -65,6 +65,43 @@ def test_format_matched_reads_cleanly():
     assert "£20.89 @ 2.04" in line
 
 
+def _current_order(bet_id, *, market_id="1.234", selection_id="8036565",
+                   matched=18.80, price=1.34, side="BACK"):
+    """A current order as Betfair really returns it: NO readable names, just ids
+    and a bare currentItemDescription (the delayed key gives no itemDescription)."""
+    return {
+        "betId": bet_id,
+        "marketId": market_id,
+        "selectionId": selection_id,
+        "side": side,
+        "sizeMatched": matched,
+        "averagePriceMatched": price,
+        "currentItemDescription": {"marketVersion": {"version": 1}},
+    }
+
+
+def test_format_matched_enriches_from_catalogue():
+    catalogue = {"1.234": {
+        "event": "Defence Force FC v Club Sando",
+        "marketType": "OVER_UNDER_05",
+        "runners": {"8036565": "Over 0.5 Goals"},
+    }}
+    line = betwatch.format_matched(_current_order("456"), catalogue=catalogue)
+    assert "Defence Force FC v Club Sando" in line
+    assert "Over/Under 0.5" in line
+    assert "BACK *Over 0.5 Goals*" in line
+    assert "£18.80 @ 1.34" in line
+    assert "8036565" not in line          # the raw id must not leak through
+
+
+def test_format_matched_falls_back_to_ids_without_catalogue():
+    """The pre-fix bug scenario: no catalogue, bare current order -> still renders,
+    degrading to '?' / 'market' / the selection id rather than crashing."""
+    line = betwatch.format_matched(_current_order("456", selection_id="5851483"))
+    assert "5851483" in line
+    assert "£18.80 @ 1.34" in line
+
+
 def test_seen_roundtrip(tmp_path):
     path = os.path.join(str(tmp_path), "sub", "seen.json")
     betwatch.save_seen(path, {"111", "222"})

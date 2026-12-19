@@ -305,6 +305,50 @@ class Client:
         }
         return self._post("/listMarketCatalogue/", payload)
 
+    def describe_markets(self, market_ids: List[str]) -> Dict[str, dict]:
+        """Look up event / market / runner NAMES for a set of MarketIds.
+
+        Current and cleared orders don't carry readable descriptions under the
+        delayed key (``itemDescription`` comes back null), so the bet-watcher and
+        ledger enrich from the catalogue instead — the same call that already
+        names runners for the resolver. Returns, keyed by MarketId::
+
+            {"1.234": {"event": "A v B", "marketType": "MATCH_ODDS",
+                       "marketName": "Match Odds",
+                       "runners": {"8036565": "Defence Force FC"}}}
+
+        Chunked to 50 ids/request; never raises on a bad chunk (skips it).
+        """
+        out: Dict[str, dict] = {}
+        ids = [str(m) for m in dict.fromkeys(market_ids) if m]
+        for i in range(0, len(ids), 50):
+            chunk = ids[i:i + 50]
+            try:
+                resp = self._post("/listMarketCatalogue/", {
+                    "filter": {"marketIds": chunk},
+                    "maxResults": len(chunk),
+                    "marketProjection": ["EVENT", "MARKET_DESCRIPTION",
+                                         "RUNNER_DESCRIPTION"],
+                })
+            except Exception:  # noqa: BLE001 - enrichment is best-effort
+                continue
+            for mk in resp or []:
+                mid = str(mk.get("marketId") or "")
+                if not mid:
+                    continue
+                runners = {}
+                for r in mk.get("runners") or []:
+                    sid = str(r.get("selectionId") or "")
+                    if sid:
+                        runners[sid] = r.get("runnerName") or sid
+                out[mid] = {
+                    "event": (mk.get("event") or {}).get("name") or "",
+                    "marketType": (mk.get("description") or {}).get("marketType") or "",
+                    "marketName": mk.get("marketName") or "",
+                    "runners": runners,
+                }
+        return out
+
     def list_current_orders(self, *, order_projection: str = "ALL",
                             include_item_description: bool = True,
                             page_size: int = 100) -> List[dict]:
