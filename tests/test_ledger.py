@@ -6,13 +6,16 @@ from stringtheory import journal, ledger
 
 def _cleared(bet_id, *, side="BACK", price=1.39, size=20.89, profit=8.15,
              event="Defence Force FC v Club Sando", mtype="OVER_UNDER_05",
-             runner="Over 0.5 Goals", sport="Soccer", ref=None):
+             runner="Over 0.5 Goals", sport="Soccer", ref=None,
+             market_id="1.111", selection_id="5555"):
     order = {
         "betId": bet_id,
         "side": side,
         "priceMatched": price,
         "sizeSettled": size,
         "profit": profit,
+        "marketId": market_id,
+        "selectionId": selection_id,
         "settledDate": "2026-12-19T02:00:00.000Z",
         "placedDate": "2026-12-19T01:13:56.000Z",
         "itemDescription": {
@@ -38,6 +41,38 @@ def test_is_machine_order_strategy_ref():
     assert ledger.is_machine_order(o, strategy_ref="OTHER") is False
     # With a ref required, a method-market soccer bet without the ref is excluded.
     assert ledger.is_machine_order(_cleared("6"), strategy_ref="STRING") is False
+
+
+def test_is_machine_order_manifest_filter():
+    # Only the (marketId, selectionId) pairs the Scout published count.
+    published = {("1.111", "5555")}
+    on = _cleared("7", market_id="1.111", selection_id="5555")
+    off = _cleared("8", market_id="1.999", selection_id="8888")   # a manual bet
+    assert ledger.is_machine_order(on, manifest_keys=published) is True
+    assert ledger.is_machine_order(off, manifest_keys=published) is False
+    # Empty manifest (Scout has published nothing) matches nothing — even a
+    # textbook soccer method-market bet is excluded.
+    assert ledger.is_machine_order(on, manifest_keys=set()) is False
+
+
+def test_manifest_overrides_market_heuristic():
+    """A manual soccer method-market bet that the loose filter would keep is
+    dropped once we have the manifest."""
+    manual = _cleared("9", mtype="MATCH_ODDS", market_id="1.manual",
+                      selection_id="4321")
+    assert ledger.is_machine_order(manual) is True                       # loose
+    assert ledger.is_machine_order(manual, manifest_keys={("1.x", "1")}) is False
+
+
+def test_new_trades_filters_by_manifest():
+    published = {("1.111", "5555")}
+    orders = [
+        _cleared("A", market_id="1.111", selection_id="5555"),          # keep
+        _cleared("B", market_id="1.999", selection_id="0000"),          # drop
+    ]
+    trades = ledger.new_trades(orders, existing_ids=set(), manifest_keys=published)
+    assert len(trades) == 1
+    assert "betId=A" in trades[0].notes
 
 
 def test_cleared_to_trade_maps_fields():

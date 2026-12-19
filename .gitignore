@@ -3,6 +3,10 @@ data/trades.csv
 data/betfair_export.csv
 data/*ExchangeBets*.csv
 
+# The automation's own live data — settled-bet ledger + Scout manifest.
+data/ledger_automation.csv
+data/scout_manifest.csv
+
 # Python
 __pycache__/
 *.py[cod]

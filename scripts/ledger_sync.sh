@@ -35,13 +35,17 @@ cd "$REPO_DIR"
 # fresh clone would overwrite). A rolling lookback catches anything a skipped
 # run missed; dedup makes the overlap free.
 LEDGER_PATH="${STRING_LEDGER_PATH:-$LOG_DIR/ledger_automation.csv}"
+MANIFEST_PATH="${STRING_MANIFEST_PATH:-$LOG_DIR/scout_manifest.csv}"
 LOOKBACK="${STRING_LEDGER_LOOKBACK_DAYS:-7}"
 SINCE="$(date -v-"${LOOKBACK}"d +%F 2>/dev/null || date +%F)"   # BSD date (macOS)
 
+# Only bets on selections the Scout actually published (per the manifest) are
+# logged — a manual sheet test is never "a game from the Scout".
 set +e
 "$PYTHON_BIN" -m stringtheory ledger-sync \
     --since "$SINCE" \
     --path "$LEDGER_PATH" \
+    --manifest "$MANIFEST_PATH" \
     >> "$LOG_FILE" 2>&1
 RC=$?
 set -e

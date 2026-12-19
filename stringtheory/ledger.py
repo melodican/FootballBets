@@ -7,9 +7,12 @@ manual export/import. Entries reuse the journal's ``Trade``/CSV, so the existing
 (``stringtheory report --path <ledger>``).
 
 It's kept SEPARATE from Glen's own manual trades: the sync writes to its own
-ledger file and keeps only bets that look like the automation's — soccer + the
-method's market types by default, or a BFBM ``customerStrategyRef`` once we
-confirm BFBM sets one.
+ledger file and keeps only the automation's bets. The precise test is the Scout
+manifest — a bet counts only if its ``(marketId, selectionId)`` was actually
+published by a Scout run (``manifest.py``), so a selection typed into the sheet
+by hand never lands on the books. A BFBM ``customerStrategyRef`` can be used
+instead once we confirm BFBM stamps one; a loose "soccer + method market"
+heuristic is the last-resort fallback.
 
 Pure helpers here (mapping, machine-filter, dedup) are unit-tested offline; the
 Betfair fetch and file append live in the CLI (``stringtheory ledger-sync``).
@@ -18,7 +21,7 @@ Betfair fetch and file append live in the CLI (``stringtheory ledger-sync``).
 from __future__ import annotations
 
 import re
-from typing import Iterable, List, Optional, Set
+from typing import Iterable, List, Optional, Set, Tuple
 
 from . import betwatch, journal
 
@@ -44,17 +47,28 @@ def _f(value) -> float:
 
 def is_machine_order(order: dict, *,
                      market_types: Iterable[str] = METHOD_MARKET_TYPES,
-                     strategy_ref: Optional[str] = None) -> bool:
+                     strategy_ref: Optional[str] = None,
+                     manifest_keys: Optional[Set[Tuple[str, str]]] = None) -> bool:
     """Does this cleared order belong to the automation (vs a manual bet)?
 
-    With ``strategy_ref`` set, match on Betfair's ``customerStrategyRef`` exactly
-    (the precise signal, once we confirm BFBM stamps one). Otherwise fall back to
-    "soccer + a method market type", which keeps the machine's bets and drops
-    other sports; a manual soccer bet in a method market would still slip in, so
-    the strategy-ref path is preferred once available.
+    Precedence, strongest signal first:
+
+    1. ``strategy_ref`` — match Betfair's ``customerStrategyRef`` exactly (the
+       precise signal, once we confirm BFBM stamps one).
+    2. ``manifest_keys`` — the ``(marketId, selectionId)`` pairs the Scout
+       actually published (see ``manifest.py``). This is the real "a game from
+       the Scout" test: a selection Glen types into the sheet by hand was never
+       published, so it isn't in the manifest and is correctly excluded. An empty
+       set matches nothing (the Scout hasn't published anything yet).
+    3. Fallback heuristic — "soccer + a method market type". Loose: a manual
+       soccer bet in a method market would slip in, so it's only used when
+       neither precise signal is available.
     """
     if strategy_ref:
         return (order.get("customerStrategyRef") or "") == strategy_ref
+    if manifest_keys is not None:
+        key = (str(order.get("marketId") or ""), str(order.get("selectionId") or ""))
+        return key in manifest_keys
     desc = order.get("itemDescription") or {}
     event_type = (desc.get("eventTypeDesc") or "").strip().lower()
     if event_type and event_type != "soccer":
@@ -102,11 +116,14 @@ def existing_bet_ids(path: str) -> Set[str]:
 
 def new_trades(orders: Iterable[dict], *, existing_ids: Set[str],
                market_types: Iterable[str] = METHOD_MARKET_TYPES,
-               strategy_ref: Optional[str] = None) -> List[journal.Trade]:
+               strategy_ref: Optional[str] = None,
+               manifest_keys: Optional[Set[Tuple[str, str]]] = None
+               ) -> List[journal.Trade]:
     """Machine orders not already logged, as Trades — idempotent by betId.
 
     Dedups against ``existing_ids`` (and within the batch), so re-running the
-    sync never double-logs a settled bet.
+    sync never double-logs a settled bet. See ``is_machine_order`` for how the
+    machine-vs-manual filter is decided from ``manifest_keys``/``strategy_ref``.
     """
     seen = set(existing_ids)
     trades: List[journal.Trade] = []
@@ -115,7 +132,8 @@ def new_trades(orders: Iterable[dict], *, existing_ids: Set[str],
         if not bet_id or bet_id in seen:
             continue
         if not is_machine_order(order, market_types=market_types,
-                                strategy_ref=strategy_ref):
+                                strategy_ref=strategy_ref,
+                                manifest_keys=manifest_keys):
             continue
         seen.add(bet_id)
         trades.append(cleared_to_trade(order))

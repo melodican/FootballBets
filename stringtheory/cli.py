@@ -33,8 +33,8 @@ from typing import Optional, Tuple
 
 from . import (betfair, betfair_markets, betwatch, bfbm, campaign as campaign_mod,
                evaluate, geography, gsheet, hedging, inplay, journal, ledger,
-               notify, notify_email, notify_slack, numbers, positions, runner,
-               shortlist, staking)
+               manifest, notify, notify_email, notify_slack, numbers, positions,
+               runner, shortlist, staking)
 
 
 def _parse_pair(text: Optional[str]) -> Tuple[Optional[float], Optional[float]]:
@@ -537,6 +537,22 @@ def cmd_scout(args) -> int:
 
     print(summary)
 
+    # Record what we actually published, so the ledger can tell the machine's
+    # bets (a game from the Scout) from a manual sheet edit. Keyed on the Betfair
+    # id pair BFBM bets on; only fully-resolved rows that genuinely published are
+    # logged. Never fatal — a manifest hiccup must not sink the pipeline.
+    if not publish_failed and publish_tips:
+        try:
+            import os
+            mpath = os.environ.get("STRING_MANIFEST_PATH") or manifest.DEFAULT_MANIFEST_PATH
+            n_m = manifest.record(
+                publish_tips, mpath, date=_resolve_date(getattr(args, "date", None)))
+            if n_m:
+                print(f"[manifest] recorded {n_m} new selection(s) -> {mpath}",
+                      file=sys.stderr)
+        except Exception as exc:  # noqa: BLE001 - never sink the run over a log
+            print(f"[manifest] record failed ({exc}).", file=sys.stderr)
+
     # Slack ping — the "bets are live" alert. Fires automatically whenever the
     # Scout publishes fireable rows on our games, so Glen sees the armed slate
     # the instant it goes up. It's independent of --notify (which is the daily
@@ -664,6 +680,24 @@ def cmd_ledger_sync(args) -> int:
     CSV kept separate from Glen's manual trades. Runs on the Mac (Betfair blocks
     datacentre IPs). Idempotent — safe to run on a schedule.
     """
+    # Decide the machine-vs-manual filter before touching Betfair. The Scout
+    # manifest is the default signal: only bets on selections the Scout actually
+    # published count, so a manual sheet test never lands on the books. A
+    # --strategy-ref overrides it (once BFBM is confirmed to stamp one).
+    import os
+    strategy_ref = getattr(args, "strategy_ref", None)
+    manifest_keys = None
+    if not strategy_ref:
+        manifest_path = (getattr(args, "manifest", None)
+                         or os.environ.get("STRING_MANIFEST_PATH")
+                         or manifest.DEFAULT_MANIFEST_PATH)
+        if not os.path.exists(manifest_path):
+            print(f"[ledger] no Scout manifest at {manifest_path} — nothing to "
+                  "reconcile yet (run the Scout first, or pass --strategy-ref). "
+                  "Logged nothing.", file=sys.stderr)
+            return 0
+        manifest_keys = manifest.load_keys(manifest_path)
+
     client = betfair_markets.client_from_env()
     settled_from = None
     if getattr(args, "since", None):
@@ -678,7 +712,8 @@ def cmd_ledger_sync(args) -> int:
 
     existing = ledger.existing_bet_ids(args.path)
     trades = ledger.new_trades(orders, existing_ids=existing,
-                               strategy_ref=getattr(args, "strategy_ref", None))
+                               strategy_ref=strategy_ref,
+                               manifest_keys=manifest_keys)
     for trade in trades:
         journal.append_trade(trade, args.path)
 
@@ -938,9 +973,13 @@ def build_parser() -> argparse.ArgumentParser:
                      "(YYYY-MM-DD, or today/yesterday). Default: all settled.")
     lsy.add_argument("--path", default=ledger.DEFAULT_LEDGER_PATH,
                      help="Automation ledger CSV (separate from your manual trades)")
+    lsy.add_argument("--manifest", default=None,
+                     help="Scout manifest CSV — only bets on selections the Scout "
+                          "published are logged (default: $STRING_MANIFEST_PATH or "
+                          f"{manifest.DEFAULT_MANIFEST_PATH})")
     lsy.add_argument("--strategy-ref", dest="strategy_ref",
-                     help="Keep only bets with this Betfair customerStrategyRef "
-                          "(if BFBM sets one); default filter is soccer + method markets")
+                     help="Instead of the manifest, keep only bets with this Betfair "
+                          "customerStrategyRef (once BFBM is confirmed to set one)")
     lsy.add_argument("--report", action="store_true",
                      help="Print the performance report after syncing")
     lsy.set_defaults(func=cmd_ledger_sync)
