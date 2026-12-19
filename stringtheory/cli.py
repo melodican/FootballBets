@@ -658,10 +658,12 @@ def cmd_watch_bets(args) -> int:
                 print(f"[betwatch] name lookup failed ({exc}); posting with ids.",
                       file=sys.stderr)
         # Reloaded each pass so selections the Scout publishes mid-day are known.
+        # When the manifest is empty we can't vouch for anything, so leave bets
+        # UNtagged (neutral "Bet live") rather than wrongly asserting "Manual".
         mkeys = manifest.load_keys(manifest_path)
         posted = 0
         for order in fresh:
-            machine = betwatch.is_machine_bet(order, mkeys)
+            machine = betwatch.is_machine_bet(order, mkeys) if mkeys else None
             if machine_only and not machine:
                 continue                       # skip manual bets when asked to
             line = betwatch.format_matched(order, catalogue=catalogue,
