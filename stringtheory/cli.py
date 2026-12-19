@@ -625,6 +625,9 @@ def cmd_watch_bets(args) -> int:
     state_path = args.state or os.path.join(
         os.path.expanduser("~/.local/state/string"), "seen_bets.json")
     soccer_only = not args.all_sports
+    manifest_path = (os.environ.get("STRING_MANIFEST_PATH")
+                     or manifest.DEFAULT_MANIFEST_PATH)
+    machine_only = getattr(args, "machine_only", False)
 
     first_run = not os.path.exists(state_path)
     seen = betwatch.load_seen(state_path)
@@ -654,16 +657,24 @@ def cmd_watch_bets(args) -> int:
             except Exception as exc:  # noqa: BLE001 - names are best-effort
                 print(f"[betwatch] name lookup failed ({exc}); posting with ids.",
                       file=sys.stderr)
+        # Reloaded each pass so selections the Scout publishes mid-day are known.
+        mkeys = manifest.load_keys(manifest_path)
+        posted = 0
         for order in fresh:
-            line = betwatch.format_matched(order, catalogue=catalogue)
+            machine = betwatch.is_machine_bet(order, mkeys)
+            if machine_only and not machine:
+                continue                       # skip manual bets when asked to
+            line = betwatch.format_matched(order, catalogue=catalogue,
+                                           machine=machine)
             print(line)
+            posted += 1
             if notify_slack.configured():
                 status = notify_slack.send(line)
                 print(f"[slack] {'posted' if status['delivered'] else status['via']}",
                       file=sys.stderr)
         if fresh:
             betwatch.save_seen(state_path, seen)
-        return len(fresh)
+        return posted
 
     if args.once or args.interval <= 0:
         one_pass()
@@ -967,6 +978,9 @@ def build_parser() -> argparse.ArgumentParser:
     wb.add_argument("--once", action="store_true", help="Single pass then exit")
     wb.add_argument("--all-sports", action="store_true", dest="all_sports",
                     help="Ping every matched bet, not just soccer")
+    wb.add_argument("--machine-only", action="store_true", dest="machine_only",
+                    help="Only ping the automation's bets (Scout picks, per the "
+                         "manifest); stay quiet on your own manual bets")
     wb.add_argument("--replay", action="store_true",
                     help="On first run, also ping bets already matched "
                          "(default: prime quietly so only NEW matches ping)")

@@ -73,6 +73,17 @@ def new_matched(orders: Iterable[dict], seen: Set[str],
     return fresh, seen
 
 
+def is_machine_bet(order: dict, manifest_keys: Set[Tuple[str, str]]) -> bool:
+    """True if this order is on a selection the Scout published (vs a manual bet).
+
+    Keyed on the ``(marketId, selectionId)`` pair the Scout records in the
+    manifest — the same signal the ledger uses, so the Slack ping and the books
+    agree on what's "the machine's".
+    """
+    key = (str(order.get("marketId") or ""), str(order.get("selectionId") or ""))
+    return key in manifest_keys
+
+
 def mark_all(orders: Iterable[dict], seen: Set[str],
              *, soccer_only: bool = True) -> Set[str]:
     """Add every currently-matched betId to ``seen`` without announcing.
@@ -90,15 +101,20 @@ def mark_all(orders: Iterable[dict], seen: Set[str],
     return seen
 
 
-def format_matched(order: dict, *, catalogue: dict = None) -> str:
+def format_matched(order: dict, *, catalogue: dict = None,
+                   machine: bool = None) -> str:
     """A Slack line for one freshly-matched bet, e.g.::
 
-        ✅ Bet live — Defence Force FC v Club Sando · Match Odds · BACK Defence Force FC £20.89 @ 2.04
+        🤖 STRING bet matched — Defence Force FC v Club Sando · Match Odds · BACK Defence Force FC £20.89 @ 2.04
 
     Names come from ``catalogue`` (a ``{marketId: {event, marketType, runners}}``
     lookup from ``Client.describe_markets``) when given — current orders don't
     carry readable descriptions under the delayed key. Falls back to any order
     description, then to the raw ids, so a line always renders.
+
+    ``machine`` tags whose bet it is: True -> the automation (a Scout pick),
+    False -> a manual bet, None -> untagged (whoever's). So a big manual trade
+    on the same game can't be mistaken for the machine misfiring.
     """
     info = (catalogue or {}).get(str(order.get("marketId") or "")) or {}
     # Current orders use currentItemDescription; cleared use itemDescription.
@@ -122,7 +138,13 @@ def format_matched(order: dict, *, catalogue: dict = None) -> str:
         price = float(price)
     except (TypeError, ValueError):
         price = 0.0
-    return (f":white_check_mark: *Bet live* — {event} · {market} · "
+    if machine is True:
+        header = ":robot_face: *STRING bet matched*"
+    elif machine is False:
+        header = ":bust_in_silhouette: *Manual bet matched*"
+    else:
+        header = ":white_check_mark: *Bet live*"
+    return (f"{header} — {event} · {market} · "
             f"{side} *{runner}* £{size:.2f} @ {price:.2f}")
 
 

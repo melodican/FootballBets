@@ -102,6 +102,24 @@ def test_format_matched_falls_back_to_ids_without_catalogue():
     assert "£18.80 @ 1.34" in line
 
 
+def test_is_machine_bet():
+    keys = {("1.234", "8036565")}
+    assert betwatch.is_machine_bet(_current_order("1"), keys) is True
+    assert betwatch.is_machine_bet(
+        _current_order("2", selection_id="999"), keys) is False   # manual bet
+
+
+def test_format_matched_tags_machine_vs_manual():
+    machine = betwatch.format_matched(_current_order("1"), machine=True)
+    manual = betwatch.format_matched(
+        _current_order("2", matched=176.09, price=1.62), machine=False)
+    assert "STRING bet matched" in machine
+    assert "Manual bet matched" in manual
+    assert "£176.09 @ 1.62" in manual
+    # Untagged keeps the neutral header (back-compat).
+    assert "Bet live" in betwatch.format_matched(_current_order("3"))
+
+
 def test_seen_roundtrip(tmp_path):
     path = os.path.join(str(tmp_path), "sub", "seen.json")
     betwatch.save_seen(path, {"111", "222"})
