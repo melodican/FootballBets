@@ -33,7 +33,8 @@ from typing import Optional, Tuple
 
 from . import (betfair, betfair_markets, bfbm, campaign as campaign_mod,
                evaluate, geography, gsheet, hedging, inplay, journal, notify,
-               notify_email, numbers, positions, runner, shortlist, staking)
+               notify_email, notify_slack, numbers, positions, runner,
+               shortlist, staking)
 
 
 def _parse_pair(text: Optional[str]) -> Tuple[Optional[float], Optional[float]]:
@@ -535,6 +536,19 @@ def cmd_scout(args) -> int:
             publish_failed = True
 
     print(summary)
+
+    # Slack ping — the "bets are live" alert. Fires automatically whenever the
+    # Scout publishes fireable rows on our games, so Glen sees the armed slate
+    # the instant it goes up. It's independent of --notify (which is the daily
+    # slate summary): just set SLACK_WEBHOOK_URL on the Mac to switch it on.
+    # Guarded on a clean publish with rows, and never fatal — a notification
+    # must not be able to sink the pipeline that fires real money.
+    if notify_slack.configured() and not publish_failed and publish_tips:
+        slack_status = notify_slack.send(
+            notify_slack.format_armed(
+                publish_tips, date=_resolve_date(getattr(args, "date", None))))
+        print(f"[slack] {'posted' if slack_status['delivered'] else slack_status['via']}",
+              file=sys.stderr)
 
     if args.notify == "email":
         status = notify_email.send("STRING — today's slate", summary)
