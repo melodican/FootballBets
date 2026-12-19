@@ -314,8 +314,11 @@ class Client:
         names runners for the resolver. Returns, keyed by MarketId::
 
             {"1.234": {"event": "A v B", "marketType": "MATCH_ODDS",
-                       "marketName": "Match Odds",
+                       "marketName": "Match Odds", "competition": "La Liga",
                        "runners": {"8036565": "Defence Force FC"}}}
+
+        ``competition`` is the league/competition name (for per-league learning);
+        it's best-effort and may be "" when Betfair doesn't return one.
 
         Chunked to 50 ids/request; never raises on a bad chunk (skips it).
         """
@@ -328,7 +331,7 @@ class Client:
                     "filter": {"marketIds": chunk},
                     "maxResults": len(chunk),
                     "marketProjection": ["EVENT", "MARKET_DESCRIPTION",
-                                         "RUNNER_DESCRIPTION"],
+                                         "RUNNER_DESCRIPTION", "COMPETITION"],
                 })
             except Exception:  # noqa: BLE001 - enrichment is best-effort
                 continue
@@ -345,6 +348,7 @@ class Client:
                     "event": (mk.get("event") or {}).get("name") or "",
                     "marketType": (mk.get("description") or {}).get("marketType") or "",
                     "marketName": mk.get("marketName") or "",
+                    "competition": (mk.get("competition") or {}).get("name") or "",
                     "runners": runners,
                 }
         return out

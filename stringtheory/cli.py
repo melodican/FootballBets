@@ -31,10 +31,10 @@ import json
 import sys
 from typing import Optional, Tuple
 
-from . import (betfair, betfair_markets, betwatch, bfbm, campaign as campaign_mod,
-               evaluate, geography, gsheet, hedging, inplay, journal, ledger,
-               manifest, notify, notify_email, notify_slack, numbers, positions,
-               runner, shortlist, staking)
+from . import (analytics, betfair, betfair_markets, betwatch, bfbm,
+               campaign as campaign_mod, evaluate, geography, gsheet, hedging,
+               inplay, journal, ledger, manifest, notify, notify_email,
+               notify_slack, numbers, positions, runner, shortlist, staking)
 
 
 def _parse_pair(text: Optional[str]) -> Tuple[Optional[float], Optional[float]]:
@@ -757,8 +757,44 @@ def cmd_ledger_sync(args) -> int:
     print(f"[ledger] added {len(trades)} settled bet(s) "
           f"(staked £{staked:,.2f}, gross P/L £{pnl:+,.2f}) -> {args.path}",
           file=sys.stderr)
+
+    # Learning capture: one rich row per position (features + ride-vs-hedge
+    # counterfactual) alongside the raw leg ledger. Idempotent, never fatal —
+    # a capture hiccup must not sink the book.
+    try:
+        def _machine(o):
+            return ledger.is_machine_order(o, strategy_ref=strategy_ref,
+                                           manifest_keys=manifest_keys)
+        rows = analytics.position_rows(orders, catalogue=catalogue,
+                                       is_machine=_machine)
+        apath = (getattr(args, "analytics_path", None)
+                 or os.environ.get("STRING_ANALYTICS_PATH")
+                 or analytics.DEFAULT_ANALYTICS_PATH)
+        added = analytics.append_positions(rows, apath)
+        print(f"[ledger] captured {added} new position(s) for learning -> {apath}",
+              file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001 - capture is additive, never fatal
+        print(f"[ledger] learning capture skipped ({exc}).", file=sys.stderr)
+
     if getattr(args, "report", False):
         print(journal.format_report(args.path))
+    return 0
+
+
+def cmd_ledger_learn(args) -> int:
+    """Read the captured positions and print the learning report.
+
+    Strike rate / ROI and the ride-vs-hedge verdict, sliced by market, price
+    band, competition and home/away — each bucket with its n and a 95% CI, so a
+    thin bucket is flagged as noise rather than mistaken for an edge. Offline:
+    reads the analytics CSV the sync built, touches no network.
+    """
+    import os
+    apath = (getattr(args, "analytics_path", None)
+             or os.environ.get("STRING_ANALYTICS_PATH")
+             or analytics.DEFAULT_ANALYTICS_PATH)
+    rows = analytics.load_positions(apath)
+    print(analytics.learning_report(rows, min_n=getattr(args, "min_n", 20)))
     return 0
 
 
@@ -1020,7 +1056,21 @@ def build_parser() -> argparse.ArgumentParser:
                           "customerStrategyRef (once BFBM is confirmed to set one)")
     lsy.add_argument("--report", action="store_true",
                      help="Print the performance report after syncing")
+    lsy.add_argument("--analytics-path", dest="analytics_path", default=None,
+                     help="Learning-capture CSV: one rich row per position with "
+                          "the ride-vs-hedge counterfactual (default: "
+                          f"$STRING_ANALYTICS_PATH or {analytics.DEFAULT_ANALYTICS_PATH})")
     lsy.set_defaults(func=cmd_ledger_sync)
+
+    ll = sub.add_parser("ledger-learn",
+                        help="Read the captured positions and print the learning "
+                             "report (strike rate, ROI, ride-vs-hedge by segment)")
+    ll.add_argument("--analytics-path", dest="analytics_path", default=None,
+                    help="Learning-capture CSV (default: $STRING_ANALYTICS_PATH or "
+                         f"{analytics.DEFAULT_ANALYTICS_PATH})")
+    ll.add_argument("--min-n", dest="min_n", type=int, default=20,
+                    help="Flag any segment bucket below this many bets as noise")
+    ll.set_defaults(func=cmd_ledger_learn)
 
     return p
 
