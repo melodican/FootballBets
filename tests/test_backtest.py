@@ -143,3 +143,25 @@ def test_build_history_feeds_backtest_end_to_end():
     r = backtest.backtest_match_odds(hist, backtest.back_in_form_side(min_gap=4),
                                      assumed_price=2.5)
     assert r.n_bets >= 1
+
+
+# --- data-availability probe helpers -----------------------------------------
+
+def test_odds_bookmaker_count():
+    from stringtheory import apifootball
+    assert apifootball.odds_bookmaker_count([]) == 0
+    assert apifootball.odds_bookmaker_count([{"bookmakers": []}]) == 0
+    assert apifootball.odds_bookmaker_count([{"bookmakers": [{"id": 1}, {"id": 2}]}]) == 2
+
+
+def test_goal_minutes_filters_and_sorts():
+    from stringtheory import apifootball
+    events = [
+        {"type": "Card", "time": {"elapsed": 12}},
+        {"type": "Goal", "time": {"elapsed": 67}},
+        {"type": "subst", "time": {"elapsed": 70}},
+        {"type": "Goal", "time": {"elapsed": 23}},
+        {"type": "Goal", "time": {"elapsed": None}},   # malformed — skipped
+    ]
+    assert apifootball.goal_minutes(events) == [23, 67]
+    assert apifootball.goal_minutes([]) == []

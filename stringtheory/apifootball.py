@@ -104,6 +104,14 @@ class Client:
         return self.fetch("/fixtures",
                           {"league": league_id, "season": season}).get("response", [])
 
+    def odds(self, fixture_id: int) -> List[dict]:
+        """Pre-match odds for a fixture (bookmakers/markets), if the plan serves them."""
+        return self.fetch("/odds", {"fixture": fixture_id}).get("response", [])
+
+    def fixture_events(self, fixture_id: int) -> List[dict]:
+        """Timeline events for a fixture (goals/cards/subs with minute)."""
+        return self.fetch("/fixtures/events", {"fixture": fixture_id}).get("response", [])
+
     def live_stats(self, fixture_id: int) -> Optional[LiveStats]:
         """Fetch one in-play fixture + its statistics → a LiveStats snapshot."""
         fx = self.fixture_by_id(fixture_id)
@@ -128,6 +136,28 @@ def _team_from_standing(row: dict) -> TeamForm:
         goals_against=goals.get("against", 0) or 0,
         form=(row.get("form") or "")[-10:],
     )
+
+
+def odds_bookmaker_count(raw_odds: List[dict]) -> int:
+    """How many bookmakers the /odds response carries (0 = no odds for this game)."""
+    if not raw_odds:
+        return 0
+    return len(raw_odds[0].get("bookmakers", []) or [])
+
+
+def goal_minutes(raw_events: List[dict]) -> List[int]:
+    """Minutes of the Goal events in a /fixtures/events response, in order.
+
+    The input the priced O0.5 backtest needs: when the first goal landed tells us
+    whether a game was still 0-0 at 55' (the only spot the live bet fires).
+    """
+    mins: List[int] = []
+    for ev in raw_events or []:
+        if (ev.get("type") or "").lower() == "goal":
+            elapsed = (ev.get("time", {}) or {}).get("elapsed")
+            if elapsed is not None:
+                mins.append(int(elapsed))
+    return sorted(mins)
 
 
 def recent_total_goals(raw_fixtures: List[dict]) -> List[int]:

@@ -933,6 +933,57 @@ def cmd_ledger_learn(args) -> int:
     return 0
 
 
+def cmd_probe_data(args) -> int:
+    """Credit-cheap check: does the API plan serve historical odds + goal timings?
+
+    At most 3 API calls — one to find a recent finished fixture (or use
+    --fixture-id for 2), then /odds and /fixtures/events on it. Tells us whether a
+    priced match-odds backtest and a timing-aware O0.5 backtest are even possible
+    before we spend credits pulling a whole season of them.
+    """
+    from . import apifootball
+    client = apifootball.Client()
+    fid = getattr(args, "fixture_id", None)
+    name = ""
+    if not fid:
+        date = _resolve_date(getattr(args, "date", None) or "yesterday")
+        try:
+            raw = client.fixtures_by_date(date)
+        except Exception as exc:
+            print(f"[probe] fixtures fetch failed ({exc}).", file=sys.stderr)
+            return 2
+        finished = [fx for fx in raw
+                    if (fx.get("fixture", {}).get("status", {}).get("short") or "")
+                    in ("FT", "AET", "PEN") and fx.get("fixture", {}).get("id")]
+        if not finished:
+            print(f"[probe] no finished fixtures on {date}; pass --date or --fixture-id.",
+                  file=sys.stderr)
+            return 2
+        fx = finished[0]
+        fid = fx["fixture"]["id"]
+        name = f'{fx.get("teams",{}).get("home",{}).get("name","?")} v ' \
+               f'{fx.get("teams",{}).get("away",{}).get("name","?")}'
+
+    print(f"[probe] fixture {fid} {name}".rstrip())
+    try:
+        odds = client.odds(fid)
+        n_books = apifootball.odds_bookmaker_count(odds)
+        print(f"  historical odds : {'YES' if n_books else 'no'} "
+              f"({n_books} bookmaker(s)) -> priced match-odds backtest "
+              f"{'possible' if n_books else 'NOT available'}")
+    except Exception as exc:
+        print(f"  historical odds : probe failed ({exc})")
+    try:
+        events = client.fixture_events(fid)
+        mins = apifootball.goal_minutes(events)
+        print(f"  goal timings    : {'YES' if mins else 'no'} "
+              f"(goal minutes {mins}) -> timing-aware O0.5 backtest "
+              f"{'possible' if mins else 'NOT available / 0-0 game'}")
+    except Exception as exc:
+        print(f"  goal timings    : probe failed ({exc})")
+    return 0
+
+
 def cmd_backtest(args) -> int:
     """Prove a selection rule against this/last season's real results.
 
@@ -1267,6 +1318,13 @@ def build_parser() -> argparse.ArgumentParser:
                      help="HTML dashboard refreshed after each sync (default: "
                           f"$STRING_DASHBOARD_PATH or {dashboard.DEFAULT_DASHBOARD_PATH})")
     lsy.set_defaults(func=cmd_ledger_sync)
+
+    pb = sub.add_parser("probe-data",
+                        help="Cheap check (<=3 API calls): are historical odds + goal timings available?")
+    pb.add_argument("--date", help="Day to find a finished fixture on (default: yesterday)")
+    pb.add_argument("--fixture-id", type=int, default=None, dest="fixture_id",
+                    help="Probe this exact API-Football fixture id (skips the lookup call)")
+    pb.set_defaults(func=cmd_probe_data)
 
     bt = sub.add_parser("backtest",
                         help="Prove a selection rule on past results (mini: needs API-Football)")
