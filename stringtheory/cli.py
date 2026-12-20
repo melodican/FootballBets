@@ -1245,9 +1245,9 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--top", type=int, default=12, help="Max games")
     sc.add_argument("--include-unders", action="store_true", dest="include_unders",
                     help="Also feed unders-lean games (off by default)")
-    sc.add_argument("--markets", default="goals",
-                    help="Which markets to feed. Default goals only; add match_odds "
-                         "to re-enable the (now hard-gated) favourite back: "
+    sc.add_argument("--markets", default=os.environ.get("STRING_MARKETS", "goals"),
+                    help="Which markets to feed (default $STRING_MARKETS, else goals). "
+                         "Add match_odds for the hard-gated favourite back: "
                          "--markets goals,match_odds")
     sc.add_argument("--sheet-id", dest="sheet_id",
                     default=os.environ.get("STRING_SHEET_ID"),
