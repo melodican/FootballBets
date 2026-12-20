@@ -33,12 +33,29 @@ from . import bfbm
 Rows = List[List[str]]
 
 
-def tips_to_rows(tips: Sequence["bfbm.Tip"]) -> Rows:
-    """Header row + one row per tip, as plain strings (sheet/CSV ready)."""
-    rows: Rows = [list(bfbm.COLUMNS)]
+def tips_to_rows(tips: Sequence["bfbm.Tip"], *, reference: bool = False,
+                 stamp: str = "") -> Rows:
+    """Header row + one row per tip, as plain strings (sheet/CSV ready).
+
+    ``reference`` appends human-only columns (EventName + Published) AFTER the
+    BFBM schema. BFBM ignores trailing columns it isn't mapped to, so these are a
+    safe at-a-glance check of the slate — they never touch the id trio BFBM bets
+    on. ``stamp`` labels every row with the run time (defaults to now, UTC).
+    """
+    header = list(bfbm.COLUMNS)
+    if reference:
+        header += ["EventName", "Published"]
+        if not stamp:
+            import datetime
+            stamp = datetime.datetime.now(datetime.timezone.utc).strftime(
+                "%Y-%m-%d %H:%M UTC")
+    rows: Rows = [header]
     for tip in tips:
         rec = tip.as_record()
-        rows.append([str(rec[col]) for col in bfbm.COLUMNS])
+        row = [str(rec[col]) for col in bfbm.COLUMNS]
+        if reference:
+            row += [tip.event_name, stamp]
+        rows.append(row)
     return rows
 
 
@@ -85,7 +102,12 @@ def service_account_pusher(sheet_id: str, worksheet: str = "",
 
 def publish_feed(tips: Sequence["bfbm.Tip"], sheet_id: str,
                  worksheet: str = "",
-                 credentials_path: str = "service_account.json") -> int:
-    """Build rows from tips and write them to the sheet. Returns data rows written."""
-    rows = tips_to_rows(tips)
+                 credentials_path: str = "service_account.json",
+                 *, stamp: str = "") -> int:
+    """Build rows from tips and write them to the sheet. Returns data rows written.
+
+    Writes the reference columns (EventName + Published) so the slate is legible
+    and its freshness obvious at a glance; BFBM ignores them.
+    """
+    rows = tips_to_rows(tips, reference=True, stamp=stamp)
     return write_rows(rows, service_account_pusher(sheet_id, worksheet, credentials_path))

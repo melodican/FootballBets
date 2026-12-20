@@ -40,3 +40,22 @@ def test_write_rows_empty_feed_counts_zero():
     n = gsheet.write_rows(gsheet.tips_to_rows([]), captured.append)
     assert n == 0
     assert captured[0] == [list(bfbm.COLUMNS)]   # header-only
+
+
+def test_tips_to_rows_reference_columns_trail_the_bfbm_schema():
+    from stringtheory import bfbm, gsheet
+    tip = bfbm.make_tip("STRING", "Arsenal v Chelsea", "O0.5")
+    tip.market_id, tip.selection_id, tip.event_id = "1.234", "5851483", "999"
+    rows = gsheet.tips_to_rows([tip], reference=True, stamp="2026-12-20 14:35")
+    header, data = rows[0], rows[1]
+    # The BFBM schema is untouched and still leads the header.
+    assert header[:len(bfbm.COLUMNS)] == list(bfbm.COLUMNS)
+    assert header[len(bfbm.COLUMNS):] == ["EventName", "Published"]
+    assert data[-2:] == ["Arsenal v Chelsea", "2026-12-20 14:35"]
+
+
+def test_tips_to_rows_default_is_pure_bfbm_schema():
+    from stringtheory import bfbm, gsheet
+    tip = bfbm.make_tip("STRING", "Arsenal v Chelsea", "O0.5")
+    rows = gsheet.tips_to_rows([tip])
+    assert rows[0] == list(bfbm.COLUMNS)        # no reference columns by default

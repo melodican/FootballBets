@@ -179,9 +179,32 @@ def normalise(fixtures_raw: List[dict],
                 kickoff=(fx.get("fixture", {}).get("date", "") or "")[11:16],
                 league_size=len(rows) or 20,
                 fixture_id=fx.get("fixture", {}).get("id"),
+                goals_so_far=_goals_so_far(fx),
             )
         )
     return out
+
+
+# API-Football status.short values that mean the match is under way or decided,
+# so its goal count is real (not a yet-to-start 0-0 placeholder).
+_LIVE_OR_DONE = {"1H", "HT", "2H", "ET", "BT", "P", "LIVE", "FT", "AET", "PEN"}
+
+
+def _goals_so_far(fx: dict) -> Optional[int]:
+    """Total goals in a live/finished match, else None (not started / unknown).
+
+    Keeps the O0.5 feed off dead markets: a game that already has a goal has no
+    Over-0.5 left to back. A live game still at 0-0 returns 0 (a candidate for
+    the 55' rule); a not-yet-kicked-off game returns None (also a candidate).
+    """
+    status = ((fx.get("fixture", {}).get("status", {}) or {}).get("short") or "")
+    if status not in _LIVE_OR_DONE:
+        return None
+    g = fx.get("goals", {}) or {}
+    h, a = g.get("home"), g.get("away")
+    if h is None or a is None:
+        return None
+    return int(h) + int(a)
 
 
 def _as_int(value) -> int:

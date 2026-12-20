@@ -58,6 +58,10 @@ class Fixture:
     kickoff: str = ""                    # ISO time or "HH:MM"
     league_size: int = 20               # teams in the division (for gap scaling)
     fixture_id: Optional[int] = None    # API-Football id, for the in-play poll
+    goals_so_far: Optional[int] = None  # total goals in the live/finished match;
+                                        # None = not kicked off / unknown. 0 = live
+                                        # and still goalless (an O0.5 candidate);
+                                        # >0 = the Over 0.5 market is already gone.
 
 
 def fixture_from_dict(d: dict) -> "Fixture":
@@ -74,7 +78,7 @@ def fixture_from_dict(d: dict) -> "Fixture":
         competition_type=d.get("competition_type", "league"),
         home=team(d.get("home", {})), away=team(d.get("away", {})),
         kickoff=d.get("kickoff", ""), league_size=d.get("league_size", 20),
-        fixture_id=d.get("fixture_id"),
+        fixture_id=d.get("fixture_id"), goals_so_far=d.get("goals_so_far"),
     )
 
 

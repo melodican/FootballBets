@@ -558,7 +558,8 @@ def cmd_scout(args) -> int:
             print(f"[scout {stamp}] resolved {n_ids} Betfair id trio(s).",
                   file=sys.stderr)
             for ev, mt in misses:
-                print(f"[marketid-miss] {ev} / {mt} — add an alias if this recurs.",
+                print(f"[marketid-miss] {ev} / {mt} — no open market "
+                      "(usually a goal already scored, or a name mismatch). Held out.",
                       file=sys.stderr)
         except Exception as exc:
             print(f"[scout {stamp}] MarketId resolve failed ({exc}) — "
@@ -589,7 +590,8 @@ def cmd_scout(args) -> int:
     publish_failed = False
     if args.sheet_id:
         try:
-            n = gsheet.publish_feed(publish_tips, args.sheet_id, args.worksheet, args.credentials)
+            n = gsheet.publish_feed(publish_tips, args.sheet_id, args.worksheet,
+                                    args.credentials, stamp=stamp)
             print(f"[scout {stamp}] published {n} fireable tip(s) to the Sheet.", file=sys.stderr)
         except ImportError:
             print("Publishing needs gspread on this machine:  pip install gspread",
@@ -1115,7 +1117,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="Publish the feed to this Google Sheet id (needs gspread + creds "
                          "on the mini; defaults to $STRING_SHEET_ID)")
     bf.add_argument("--worksheet", default="", help="Sheet tab to write (blank = the first/default tab)")
-    bf.add_argument("--credentials", default="service_account.json",
+    bf.add_argument("--credentials",
+                    default=os.environ.get("STRING_CREDENTIALS", "service_account.json"),
                     help="Path to the Google service-account JSON key")
     bf.set_defaults(func=cmd_bfbm)
 
@@ -1140,7 +1143,8 @@ def build_parser() -> argparse.ArgumentParser:
                     default=os.environ.get("STRING_SHEET_ID"),
                     help="Publish the feed to this Google Sheet id (defaults to $STRING_SHEET_ID)")
     sc.add_argument("--worksheet", default="", help="Sheet tab (blank = first/default tab)")
-    sc.add_argument("--credentials", default="service_account.json",
+    sc.add_argument("--credentials",
+                    default=os.environ.get("STRING_CREDENTIALS", "service_account.json"),
                     help="Path to the Google service-account JSON key")
     sc.add_argument("--no-market-ids", action="store_true", dest="no_market_ids",
                     help="Skip Betfair MarketId resolution (publish blank ids)")

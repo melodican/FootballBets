@@ -202,3 +202,32 @@ def test_recent_total_goals_decided_only_newest_first():
                      "status": {"short": "NS"}}, "goals": {"home": None, "away": None}},
     ]
     assert apifootball.recent_total_goals(raw) == [0, 3]   # newest first; NS dropped
+
+
+def test_over05_feed_skips_game_that_already_has_a_goal():
+    # A goal is already in: the Over 0.5 market is settled, so never feed it —
+    # even though its recent-goals history would otherwise qualify.
+    fx = _o5_fixture("Team G", "Team H", "England", [2, 1, 3, 1, 2], [1, 2, 1, 3, 2])
+    fx.goals_so_far = 1
+    feed = runner.over05_feed([fx])
+    assert feed.entries == []
+    assert any("already has a goal" in reason for _, reason in feed.skipped)
+
+
+def test_over05_feed_keeps_live_goalless_game():
+    # Live but still 0-0 (goals_so_far == 0) is a prime 55'-rule candidate — keep it.
+    fx = _o5_fixture("Team I", "Team J", "England", [2, 1, 3, 1, 2], [1, 2, 1, 3, 2])
+    fx.goals_so_far = 0
+    feed = runner.over05_feed([fx])
+    assert [e.tip.event_name for e in feed.entries] == ["Team I v Team J"]
+
+
+def test_goals_so_far_none_before_kickoff_total_when_live():
+    not_started = {"fixture": {"status": {"short": "NS"}}, "goals": {"home": None, "away": None}}
+    live_0_0 = {"fixture": {"status": {"short": "1H"}}, "goals": {"home": 0, "away": 0}}
+    live_2_1 = {"fixture": {"status": {"short": "2H"}}, "goals": {"home": 2, "away": 1}}
+    full_time = {"fixture": {"status": {"short": "FT"}}, "goals": {"home": 1, "away": 1}}
+    assert apifootball._goals_so_far(not_started) is None
+    assert apifootball._goals_so_far(live_0_0) == 0
+    assert apifootball._goals_so_far(live_2_1) == 3
+    assert apifootball._goals_so_far(full_time) == 2

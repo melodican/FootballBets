@@ -202,6 +202,11 @@ def over05_feed(fixtures: List[Fixture], provider: str = "STRING",
         if geo.bias == geography.UNDERS:
             skipped.append((match, "unders-lean league — O0.5 is not the play"))
             continue
+        if fx.goals_so_far is not None and fx.goals_so_far > 0:
+            # Already a goal — the Over 0.5 market is settled/gone. Drop it here so
+            # we never chase a dead market on Betfair. (A live 0-0 stays in.)
+            skipped.append((match, "already has a goal — O0.5 market gone"))
+            continue
         hg, ag = fx.home.recent_goals, fx.away.recent_goals
         if over05.include_over05(hg, ag, price=price, commission=commission,
                                  recent=recent, margin=margin, min_sample=min_sample):
