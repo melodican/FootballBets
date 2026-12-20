@@ -20,10 +20,13 @@ Two honest limits are baked into the report:
 
 from __future__ import annotations
 
+from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
 
-from .shortlist import Fixture
+from .shortlist import Fixture, TeamForm
+
+_FINISHED = {"FT", "AET", "PEN"}
 
 HOME, AWAY, DRAW = "HOME", "AWAY", "DRAW"
 
@@ -164,6 +167,58 @@ def backtest_over05(games: List[HistResult],
         _settle_back(report, won=(g.total_goals >= 1),
                      price=price, stake=stake, commission=commission)
     return report
+
+
+# --- History reconstruction (turn a season's raw fixtures into HistResults) ---
+
+def build_history(raw_fixtures: List[dict], *, recent: int = 5) -> List[HistResult]:
+    """Rebuild each team's pre-match form + recent goals from a season's fixtures.
+
+    Takes raw API-Football fixtures (a league-season fetch), keeps finished games,
+    replays them oldest-first, and for each one snapshots what each side's form
+    looked like *going in* (their previous ``recent`` results, most-recent-first)
+    before booking that game's actual result. That snapshot is exactly what a
+    live selection rule would have seen, so a replay is honest — no hindsight
+    leaks into the inputs. Pure: no network, fully offline-testable.
+    """
+    finished = []
+    for fx in raw_fixtures:
+        status = ((fx.get("fixture", {}).get("status", {}) or {}).get("short") or "")
+        g = fx.get("goals", {}) or {}
+        if status in _FINISHED and g.get("home") is not None and g.get("away") is not None:
+            finished.append(fx)
+    finished.sort(key=lambda fx: fx.get("fixture", {}).get("date", "") or "")
+
+    form: Dict[int, List[str]] = defaultdict(list)       # team id -> results, newest first
+    goals: Dict[int, List[int]] = defaultdict(list)      # team id -> totals, newest first
+    out: List[HistResult] = []
+    for fx in finished:
+        teams = fx.get("teams", {})
+        home, away = teams.get("home", {}), teams.get("away", {})
+        hid, aid = home.get("id"), away.get("id")
+        hg, ag = int(fx["goals"]["home"]), int(fx["goals"]["away"])
+        league = fx.get("league", {})
+
+        def side(tid, name):
+            return TeamForm(name=name or "?", form="".join(form[tid][:recent]),
+                            recent_goals=list(goals[tid][:recent]))
+
+        fixture = Fixture(
+            league_name=league.get("name", "?"), country=league.get("country", "?"),
+            competition_type="league",
+            home=side(hid, home.get("name")), away=side(aid, away.get("name")),
+            kickoff=(fx.get("fixture", {}).get("date", "") or "")[11:16],
+            fixture_id=fx.get("fixture", {}).get("id"),
+        )
+        out.append(HistResult(fixture=fixture, home_goals=hg, away_goals=ag))
+
+        # Book this result into the running history for the NEXT time these teams play.
+        hr, ar = ("W", "L") if hg > ag else ("L", "W") if hg < ag else ("D", "D")
+        form[hid].insert(0, hr)
+        form[aid].insert(0, ar)
+        goals[hid].insert(0, hg + ag)
+        goals[aid].insert(0, hg + ag)
+    return out
 
 
 # --- Example rules (the hypotheses we actually want to test) -----------------

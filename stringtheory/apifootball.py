@@ -95,6 +95,15 @@ class Client:
         return self.fetch("/fixtures",
                           {"team": team_id, "last": last}).get("response", [])
 
+    def league_season_fixtures(self, league_id: int, season: int) -> List[dict]:
+        """Every fixture (played + scheduled) for a league-season, for backtests.
+
+        One request covers a whole season, so a backtest over a handful of
+        leagues is cheap on the API — unlike the per-team recent pulls.
+        """
+        return self.fetch("/fixtures",
+                          {"league": league_id, "season": season}).get("response", [])
+
     def live_stats(self, fixture_id: int) -> Optional[LiveStats]:
         """Fetch one in-play fixture + its statistics → a LiveStats snapshot."""
         fx = self.fixture_by_id(fixture_id)

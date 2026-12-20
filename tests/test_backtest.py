@@ -1,7 +1,7 @@
 """Tests for the backtest metrics engine and example rules."""
 
 from stringtheory import backtest
-from stringtheory.backtest import HistResult, HOME, AWAY
+from stringtheory.backtest import HistResult, HOME, AWAY, build_history
 from stringtheory import shortlist
 
 
@@ -93,3 +93,53 @@ def test_over05_respects_include_rule():
     only_in_form = lambda fx: backtest.recent_form_points(fx.home.form) >= 10
     r = backtest.backtest_over05(games, only_in_form)
     assert r.n_bets == 1 and r.wins == 1
+
+
+# --- history reconstruction --------------------------------------------------
+
+def _raw(date, hid, hname, aid, aname, hg, ag, status="FT", league="Eredivisie"):
+    return {"fixture": {"id": hash((date, hid, aid)) & 0xffff, "date": date,
+                        "status": {"short": status}},
+            "league": {"name": league, "country": "Netherlands"},
+            "teams": {"home": {"id": hid, "name": hname}, "away": {"id": aid, "name": aname}},
+            "goals": {"home": hg, "away": ag}}
+
+
+def test_build_history_reconstructs_pre_match_form_no_hindsight():
+    # Twente (id 2) play three times; check form going into game 3 reflects only
+    # games 1 and 2, and never game 3 itself.
+    raw = [
+        _raw("2026-09-01T14:00:00+00:00", 1, "Ajax", 2, "Twente", 0, 1),   # Twente W (away)
+        _raw("2026-09-08T14:00:00+00:00", 2, "Twente", 3, "PSV", 2, 2),    # Twente D (home)
+        _raw("2026-09-15T14:00:00+00:00", 4, "Feyenoord", 2, "Twente", 1, 3),  # the spot
+    ]
+    hist = build_history(raw, recent=5)
+    assert len(hist) == 3
+    g3 = hist[2]
+    assert g3.fixture.away.name == "Twente"
+    # Going into game 3, Twente's last two were D (newest) then W — no game-3 leak.
+    assert g3.fixture.away.form == "DW"
+    assert g3.outcome == AWAY                       # Twente won 3-1 away
+
+
+def test_build_history_orders_by_date_and_drops_unfinished():
+    raw = [
+        _raw("2026-09-15T14:00:00+00:00", 1, "A", 2, "B", 1, 0),
+        _raw("2026-09-01T14:00:00+00:00", 1, "A", 3, "C", 2, 2),
+        _raw("2026-09-20T14:00:00+00:00", 1, "A", 4, "D", 0, 0, status="NS"),  # not played
+    ]
+    hist = build_history(raw)
+    assert [h.home_goals + h.away_goals for h in hist] == [4, 1]   # Sep1 then Sep15; NS dropped
+
+
+def test_build_history_feeds_backtest_end_to_end():
+    raw = [
+        _raw("2026-09-01T14:00:00+00:00", 1, "Home1", 2, "InForm", 0, 3),
+        _raw("2026-09-08T14:00:00+00:00", 3, "Home2", 2, "InForm", 1, 2),
+        _raw("2026-09-15T14:00:00+00:00", 4, "Home3", 2, "InForm", 0, 1),
+    ]
+    hist = build_history(raw)
+    # By game 3, InForm (away) is WW; back_in_form_side should back them away.
+    r = backtest.backtest_match_odds(hist, backtest.back_in_form_side(min_gap=4),
+                                     assumed_price=2.5)
+    assert r.n_bets >= 1

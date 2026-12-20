@@ -933,6 +933,65 @@ def cmd_ledger_learn(args) -> int:
     return 0
 
 
+def cmd_backtest(args) -> int:
+    """Prove a selection rule against this/last season's real results.
+
+    Runs on the mini (needs API-Football). Pulls each watched league's season
+    fixtures (one request per league), reconstructs each team's pre-match form,
+    then replays the rule and reports strike rate + P&L. The in-form rule is
+    split home-vs-away: the AWAY-in-form bucket is the 'fade the fallen giant'
+    pattern (Twente/Groningen were both away sides beating struggling home
+    favourites), measured without needing historical prices.
+    """
+    from . import apifootball, backtest, over05
+    season = getattr(args, "season", None) or _resolve_date(None)[:4]
+    season = int(season)
+    leagues = apifootball.load_watched_leagues(getattr(args, "leagues", "data/leagues.json"))
+    if not leagues:
+        print("No watched leagues configured (data/leagues.json) — nothing to backtest.",
+              file=sys.stderr)
+        return 2
+
+    client = apifootball.Client()
+    raw: list = []
+    for lid in sorted(leagues):
+        try:
+            raw.extend(client.league_season_fixtures(lid, season))
+        except Exception as exc:
+            print(f"[backtest] league {lid} fetch failed ({exc}) — skipped.",
+                  file=sys.stderr)
+    if not raw:
+        print("[backtest] no fixtures fetched — check the API key / season.",
+              file=sys.stderr)
+        return 2
+
+    history = backtest.build_history(raw, recent=5)
+    gap = getattr(args, "min_gap", 4)
+    price = getattr(args, "assumed_price", None)
+    comm = getattr(args, "commission", 0.0)
+    base = backtest.back_in_form_side(min_gap=gap)
+    home_only = lambda fx: (lambda s: s if s == backtest.HOME else None)(base(fx))
+    away_only = lambda fx: (lambda s: s if s == backtest.AWAY else None)(base(fx))
+
+    print(f"[backtest] {len(history)} finished games, season {season}, "
+          f"{len(leagues)} leagues, form gap >= {gap}"
+          + (f", assumed price {price}" if price else ", no price (strike rate only)"))
+    for label, pick in (("in-form (all)", base),
+                        ("in-form HOME (favourite side)", home_only),
+                        ("in-form AWAY (fade-the-giant proxy)", away_only)):
+        rep = backtest.backtest_match_odds(history, pick, commission=comm,
+                                           assumed_price=price)
+        print(f"  {label:36s} {rep.summary()}")
+
+    # Bonus: validate the live O0.5 gate on the same history.
+    o5 = backtest.backtest_over05(
+        history,
+        lambda fx: over05.include_over05(fx.home.recent_goals, fx.away.recent_goals),
+        price=over05.DEFAULT_TRIGGER_PRICE, commission=comm)
+    print(f"  {'O0.5 live gate (@1.34)':36s} {o5.summary()}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="stringtheory", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -1208,6 +1267,19 @@ def build_parser() -> argparse.ArgumentParser:
                      help="HTML dashboard refreshed after each sync (default: "
                           f"$STRING_DASHBOARD_PATH or {dashboard.DEFAULT_DASHBOARD_PATH})")
     lsy.set_defaults(func=cmd_ledger_sync)
+
+    bt = sub.add_parser("backtest",
+                        help="Prove a selection rule on past results (mini: needs API-Football)")
+    bt.add_argument("--season", help="Season start year (default: current year)")
+    bt.add_argument("--leagues", default="data/leagues.json",
+                    help="Watched-leagues config (league ids to backtest)")
+    bt.add_argument("--min-gap", type=int, default=4, dest="min_gap",
+                    help="Form-points gap to call a side 'in form' (default 4)")
+    bt.add_argument("--assumed-price", type=float, default=None, dest="assumed_price",
+                    help="Flat what-if BACK price for P&L when no odds history (e.g. 2.5)")
+    bt.add_argument("--commission", type=float, default=0.0,
+                    help="Betfair commission as a fraction (e.g. 0.05)")
+    bt.set_defaults(func=cmd_backtest)
 
     ll = sub.add_parser("ledger-learn",
                         help="Read the captured positions and print the learning "
