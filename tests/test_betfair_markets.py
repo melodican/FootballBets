@@ -175,3 +175,77 @@ def test_resolve_tips_leaves_existing_ids():
     resolved, misses = bfm.resolve_tips([tip], client, date="2026-12-19")
     assert resolved == 0
     assert tip.market_id == "1.already"
+
+
+# --- Match Odds price confirmation -------------------------------------------
+
+def _book(**sid_price):
+    """A fake listMarketBook entry: runner selectionId -> best back price."""
+    return {"marketId": "1.1", "runners": [
+        {"selectionId": int(sid) if sid.isdigit() else sid,
+         "ex": {"availableToBack": [{"price": price, "size": 100.0}]}}
+        for sid, price in sid_price.items()
+    ]}
+
+
+def test_best_back_prices_reads_top_of_book():
+    prices = bfm.best_back_prices(_book(**{"11": 2.02, "22": 3.75, "33": 3.6}))
+    assert prices == {"11": 2.02, "22": 3.75, "33": 3.6}
+
+
+def test_best_back_prices_omits_runners_without_offers():
+    entry = {"runners": [
+        {"selectionId": 11, "ex": {"availableToBack": [{"price": 1.5}]}},
+        {"selectionId": 22, "ex": {"availableToBack": []}},   # no liquidity
+        {"selectionId": 33, "ex": {}},
+    ]}
+    assert bfm.best_back_prices(entry) == {"11": 1.5}
+
+
+def test_confirm_favourite_true_for_clear_short_favourite():
+    prices = {"11": 1.55, "22": 5.0, "33": 4.2}   # 11 uniquely shortest, odds-on
+    assert bfm.confirm_favourite(prices, "11") is True
+
+
+def test_confirm_favourite_rejects_non_favourite():
+    # The Feyenoord/Twente error: we'd back 22 (3.75) but 11 (Feyenoord) is shortest.
+    prices = {"11": 2.02, "22": 3.75, "33": 3.6}
+    assert bfm.confirm_favourite(prices, "22") is False
+
+
+def test_confirm_favourite_rejects_too_long_even_if_shortest():
+    # Shortest but a near coin-flip (Groningen 2.44): not a genuine favourite.
+    prices = {"11": 2.44, "22": 2.8, "33": 4.2}
+    assert bfm.confirm_favourite(prices, "11") is False
+
+
+def test_confirm_favourite_rejects_tie_for_shortest():
+    prices = {"11": 1.9, "22": 1.9, "33": 10.0}   # dead heat at the top
+    assert bfm.confirm_favourite(prices, "11") is False
+
+
+def test_confirm_favourite_fails_closed_on_missing_price():
+    assert bfm.confirm_favourite({}, "11") is False
+    assert bfm.confirm_favourite({"22": 1.5}, "11") is False   # backed not priced
+
+
+def test_price_confirm_tips_keeps_goals_drops_unconfirmed_mo():
+    goals = bfbm.make_tip("STRING", "A v B", "O0.5")          # non-MO: always kept
+    good = bfbm.make_tip("STRING", "Top v Bottom", "HOME")     # confirmed favourite
+    good.market_id, good.selection_id = "1.good", "11"
+    bad = bfbm.make_tip("STRING", "Mid v Mid", "AWAY")         # not the favourite
+    bad.market_id, bad.selection_id = "1.bad", "22"
+    prices = {
+        "1.good": {"11": 1.5, "22": 6.0, "33": 4.5},
+        "1.bad": {"11": 2.02, "22": 3.75, "33": 3.6},
+    }
+    kept, dropped = bfm.price_confirm_tips([goals, good, bad], prices)
+    assert goals in kept and good in kept
+    assert dropped == [bad]
+
+
+def test_price_confirm_tips_fails_closed_when_market_unpriced():
+    mo = bfbm.make_tip("STRING", "Top v Bottom", "HOME")
+    mo.market_id, mo.selection_id = "1.x", "11"
+    kept, dropped = bfm.price_confirm_tips([mo], {})   # no prices for 1.x
+    assert kept == [] and dropped == [mo]

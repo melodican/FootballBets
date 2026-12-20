@@ -305,6 +305,27 @@ class Client:
         }
         return self._post("/listMarketCatalogue/", payload)
 
+    def list_market_book(self, market_ids: List[str]) -> List[dict]:
+        """Live best-back prices for a set of MarketIds (for favourite confirmation).
+
+        Returns listMarketBook entries with EX_BEST_OFFERS. The delayed key's
+        prices lag a little, but the IDENTITY of a Match Odds favourite is stable
+        pre-match — we only need to know which runner is shortest, not an exact
+        tick — so the delay is harmless here. Read-only; the delayed key suffices.
+        """
+        ids = [str(m) for m in dict.fromkeys(market_ids) if m]
+        if not ids:
+            return []
+        out: List[dict] = []
+        for i in range(0, len(ids), 40):           # Betfair caps listMarketBook ids
+            chunk = ids[i:i + 40]
+            resp = self._post("/listMarketBook/", {
+                "marketIds": chunk,
+                "priceProjection": {"priceData": ["EX_BEST_OFFERS"]},
+            })
+            out.extend(resp or [])
+        return out
+
     def describe_markets(self, market_ids: List[str]) -> Dict[str, dict]:
         """Look up event / market / runner NAMES for a set of MarketIds.
 
@@ -428,6 +449,79 @@ class Client:
 def client_from_env() -> Client:
     """Build a Client from the BETFAIR_* environment variables."""
     return Client()
+
+
+# --- Match Odds price confirmation -------------------------------------------
+# The selection layer (runner._strong_favourite) is a table-shape pre-filter; it
+# can't see the market. These close the loop at resolve time, on the mini, where
+# live prices are in hand: back a team ONLY when the market itself has it the
+# clear favourite — never the side the league table merely ranks higher.
+
+# A Match Odds favourite we'll back must be no longer than this. A genuine
+# Top-vs-Whipping-Boys favourite is short; 2.0 still admits the meatier entries
+# (a 2.0 that shortens 30% in-play banks a real green) while rejecting the
+# ~2.4-2.8 near-coin-flips that the rank-only gate let through.
+MAX_FAVOURITE_PRICE = 2.0
+
+
+def best_back_prices(market_book_entry: dict) -> Dict[str, float]:
+    """{selectionId: best available back price} from one listMarketBook entry.
+
+    Pure: runners with no back offer are omitted (no price = can't confirm).
+    """
+    out: Dict[str, float] = {}
+    for r in (market_book_entry or {}).get("runners") or []:
+        sid = str(r.get("selectionId") or "")
+        offers = ((r.get("ex") or {}).get("availableToBack") or [])
+        if sid and offers:
+            price = offers[0].get("price")
+            if price:
+                out[sid] = price
+    return out
+
+
+def confirm_favourite(prices: Dict[str, float], backed_selection_id: str,
+                      max_fav_price: float = MAX_FAVOURITE_PRICE) -> bool:
+    """True iff the backed runner is the market's clear, genuine favourite.
+
+    The backed selection must be UNIQUELY the shortest-priced runner (strictly
+    below every other priced runner — a tie is a coin-flip, not a favourite) and
+    no longer than ``max_fav_price``. Fails closed on missing/zero prices, so a
+    market we can't read never confirms a bet.
+    """
+    if not prices or not backed_selection_id:
+        return False
+    backed = prices.get(str(backed_selection_id))
+    if not backed or backed <= 1.0:
+        return False
+    others = [p for sid, p in prices.items()
+              if sid != str(backed_selection_id) and p]
+    if not others:
+        return False
+    return backed <= max_fav_price and all(backed < o for o in others)
+
+
+def price_confirm_tips(tips, prices_by_market: Dict[str, Dict[str, float]],
+                       max_fav_price: float = MAX_FAVOURITE_PRICE):
+    """Split tips into (kept, dropped) by Match Odds price confirmation.
+
+    Non-MATCH_ODDS tips pass through untouched. A MATCH_ODDS tip is kept only
+    when the market's live prices confirm its backed selection is the clear
+    favourite (see :func:`confirm_favourite`); otherwise it's dropped. Fails
+    closed: a MATCH_ODDS market with no prices supplied is dropped, never bet
+    blind. Pure — the live fetch happens in the caller.
+    """
+    kept, dropped = [], []
+    for tip in tips:
+        if tip.market_type != "MATCH_ODDS":
+            kept.append(tip)
+            continue
+        prices = prices_by_market.get(str(tip.market_id)) if tip.market_id else None
+        if prices and confirm_favourite(prices, tip.selection_id, max_fav_price):
+            kept.append(tip)
+        else:
+            dropped.append(tip)
+    return kept, dropped
 
 
 def resolve_tips(tips, client, date: Optional[str] = None

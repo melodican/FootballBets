@@ -388,6 +388,36 @@ def _parse_markets(text: str) -> tuple:
     return picked or runner.DEFAULT_MARKETS
 
 
+def _price_confirm_match_odds(client, tips, stamp=""):
+    """Drop any Match Odds tip the live market doesn't confirm as the favourite.
+
+    Fetches best-back prices for the resolved MATCH_ODDS markets and keeps a row
+    only when its backed selection is the market's clear favourite. Fails closed:
+    if the price fetch errors, every Match Odds row is held rather than fired
+    blind. Non-MO rows (the goals leg) always pass through.
+    """
+    mo_ids = sorted({t.market_id for t in tips
+                     if t.market_type == "MATCH_ODDS" and t.market_id})
+    if not mo_ids:
+        return tips
+    try:
+        books = client.list_market_book(mo_ids)
+    except Exception as exc:  # noqa: BLE001 - no price => don't bet blind
+        print(f"[scout {stamp}] Match Odds price check failed ({exc}); "
+              f"holding all {len(mo_ids)} Match Odds market(s).", file=sys.stderr)
+        return [t for t in tips if t.market_type != "MATCH_ODDS"]
+    prices = {str(b.get("marketId")): betfair_markets.best_back_prices(b)
+              for b in (books or [])}
+    kept, dropped = betfair_markets.price_confirm_tips(tips, prices)
+    for t in dropped:
+        print(f"[match-odds-unconfirmed] {t.event_name} / {t.selection_name} — "
+              "not the market's clear favourite; held.", file=sys.stderr)
+    if dropped:
+        print(f"[scout {stamp}] held {len(dropped)} unconfirmed Match Odds row(s).",
+              file=sys.stderr)
+    return kept
+
+
 def cmd_bfbm(args) -> int:
     """Emit a BF Bot Manager import CSV — from the Scout, or from manual picks.
 
@@ -510,8 +540,6 @@ def cmd_scout(args) -> int:
             print(f"[scout {stamp}] MarketId resolve failed ({exc}) — "
                   "publishing with blank ids.", file=sys.stderr)
 
-    summary = runner.scout_summary(feed)
-
     # BFBM rejects a row without MarketId + SelectionId, so once resolution has
     # run we publish ONLY fully-resolved rows and hold the rest (already logged as
     # [marketid-miss]). If resolution didn't run (no key), keep every row so the
@@ -523,6 +551,16 @@ def cmd_scout(args) -> int:
         if held:
             print(f"[scout {stamp}] holding {held} unresolved row(s) out of the feed.",
                   file=sys.stderr)
+        # Price-confirm Match Odds: back ONLY the market's clear favourite, read
+        # live now. Fail closed — an MO row we can't price is held, never fired
+        # blind. (The goals leg is price-triggered in-play by BFBM, not here.)
+        publish_tips = _price_confirm_match_odds(client, publish_tips, stamp)
+
+    # Summary reflects what actually fired — not rows held as unresolved or
+    # price-unconfirmed — so the Slack/e-mail note never claims a bet we withheld.
+    published_feed = dataclasses.replace(
+        feed, entries=[e for e in feed.entries if e.tip in publish_tips])
+    summary = runner.scout_summary(published_feed)
 
     publish_failed = False
     if args.sheet_id:
