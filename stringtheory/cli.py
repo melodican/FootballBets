@@ -1111,7 +1111,9 @@ def build_parser() -> argparse.ArgumentParser:
                          "(now gated to genuine mismatches): --markets goals,match_odds")
     bf.add_argument("--out", help="Write CSV to this path (default: stdout)")
     bf.add_argument("--sheet-id", dest="sheet_id",
-                    help="Publish the feed to this Google Sheet id (needs gspread + creds on the mini)")
+                    default=os.environ.get("STRING_SHEET_ID"),
+                    help="Publish the feed to this Google Sheet id (needs gspread + creds "
+                         "on the mini; defaults to $STRING_SHEET_ID)")
     bf.add_argument("--worksheet", default="", help="Sheet tab to write (blank = the first/default tab)")
     bf.add_argument("--credentials", default="service_account.json",
                     help="Path to the Google service-account JSON key")
@@ -1135,7 +1137,8 @@ def build_parser() -> argparse.ArgumentParser:
                          "to re-enable the (now hard-gated) favourite back: "
                          "--markets goals,match_odds")
     sc.add_argument("--sheet-id", dest="sheet_id",
-                    help="Publish the feed to this Google Sheet id")
+                    default=os.environ.get("STRING_SHEET_ID"),
+                    help="Publish the feed to this Google Sheet id (defaults to $STRING_SHEET_ID)")
     sc.add_argument("--worksheet", default="", help="Sheet tab (blank = first/default tab)")
     sc.add_argument("--credentials", default="service_account.json",
                     help="Path to the Google service-account JSON key")
