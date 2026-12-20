@@ -457,11 +457,14 @@ def client_from_env() -> Client:
 # live prices are in hand: back a team ONLY when the market itself has it the
 # clear favourite — never the side the league table merely ranks higher.
 
-# A Match Odds favourite we'll back must be no longer than this. A genuine
-# Top-vs-Whipping-Boys favourite is short; 2.0 still admits the meatier entries
-# (a 2.0 that shortens 30% in-play banks a real green) while rejecting the
-# ~2.4-2.8 near-coin-flips that the rank-only gate let through.
-MAX_FAVOURITE_PRICE = 2.0
+# Longest price we'll back a market favourite at, by venue. Glen gives much more
+# credence to a favourite AT HOME, so a home favourite is allowed a little longer
+# (2.2 — covers Stoke at 2.1) than an away favourite (2.0 — covers Lugano at
+# 1.96, but an away side must be a clear, short favourite to qualify). These are
+# ceilings on top of the hard rule that the backed team must be the market's
+# shortest price (its actual favourite), never merely the higher-ranked side.
+MAX_FAV_PRICE_HOME = 2.2
+MAX_FAV_PRICE_AWAY = 2.0
 
 
 def best_back_prices(market_book_entry: dict) -> Dict[str, float]:
@@ -481,7 +484,7 @@ def best_back_prices(market_book_entry: dict) -> Dict[str, float]:
 
 
 def confirm_favourite(prices: Dict[str, float], backed_selection_id: str,
-                      max_fav_price: float = MAX_FAVOURITE_PRICE) -> bool:
+                      max_fav_price: float = MAX_FAV_PRICE_AWAY) -> bool:
     """True iff the backed runner is the market's clear, genuine favourite.
 
     The backed selection must be UNIQUELY the shortest-priced runner (strictly
@@ -501,15 +504,32 @@ def confirm_favourite(prices: Dict[str, float], backed_selection_id: str,
     return backed <= max_fav_price and all(backed < o for o in others)
 
 
-def price_confirm_tips(tips, prices_by_market: Dict[str, Dict[str, float]],
-                       max_fav_price: float = MAX_FAVOURITE_PRICE):
+def _venue_cap(tip) -> float:
+    """The price ceiling for this Match Odds tip, by whether we back home or away.
+
+    Home favourites earn more credence (MAX_FAV_PRICE_HOME); anything not clearly
+    the home side — the away favourite, or a name we can't place — gets the
+    stricter away cap. Reads the backed team off the event name, so no extra data
+    is needed at confirm time.
+    """
+    try:
+        home, _away = split_event(tip.event_name)
+    except ValueError:
+        return MAX_FAV_PRICE_AWAY
+    if _team_match(_normalise_team(tip.selection_name), _normalise_team(home)):
+        return MAX_FAV_PRICE_HOME
+    return MAX_FAV_PRICE_AWAY
+
+
+def price_confirm_tips(tips, prices_by_market: Dict[str, Dict[str, float]]):
     """Split tips into (kept, dropped) by Match Odds price confirmation.
 
     Non-MATCH_ODDS tips pass through untouched. A MATCH_ODDS tip is kept only
     when the market's live prices confirm its backed selection is the clear
-    favourite (see :func:`confirm_favourite`); otherwise it's dropped. Fails
-    closed: a MATCH_ODDS market with no prices supplied is dropped, never bet
-    blind. Pure — the live fetch happens in the caller.
+    favourite (see :func:`confirm_favourite`) within the venue ceiling (home
+    favourites get more latitude than away). Fails closed: a MATCH_ODDS market
+    with no prices supplied is dropped, never bet blind. Pure — the live fetch
+    happens in the caller.
     """
     kept, dropped = [], []
     for tip in tips:
@@ -517,7 +537,7 @@ def price_confirm_tips(tips, prices_by_market: Dict[str, Dict[str, float]],
             kept.append(tip)
             continue
         prices = prices_by_market.get(str(tip.market_id)) if tip.market_id else None
-        if prices and confirm_favourite(prices, tip.selection_id, max_fav_price):
+        if prices and confirm_favourite(prices, tip.selection_id, _venue_cap(tip)):
             kept.append(tip)
         else:
             dropped.append(tip)

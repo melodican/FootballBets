@@ -214,7 +214,7 @@ def test_confirm_favourite_rejects_non_favourite():
 
 
 def test_confirm_favourite_rejects_too_long_even_if_shortest():
-    # Shortest but a near coin-flip (Groningen 2.44): not a genuine favourite.
+    # Shortest but a near coin-flip (Groningen 2.44): past the away ceiling (2.0).
     prices = {"11": 2.44, "22": 2.8, "33": 4.2}
     assert bfm.confirm_favourite(prices, "11") is False
 
@@ -249,3 +249,38 @@ def test_price_confirm_tips_fails_closed_when_market_unpriced():
     mo.market_id, mo.selection_id = "1.x", "11"
     kept, dropped = bfm.price_confirm_tips([mo], {})   # no prices for 1.x
     assert kept == [] and dropped == [mo]
+
+
+def test_price_confirm_home_favourite_allowed_up_to_2_2():
+    # Stoke at home, 2.1 — the market's clear favourite, within the home ceiling.
+    t = bfbm.make_tip("STRING", "Stoke v Hull", "HOME")
+    t.market_id, t.selection_id = "1.s", "11"
+    prices = {"1.s": {"11": 2.1, "22": 3.5, "33": 3.4}}
+    kept, dropped = bfm.price_confirm_tips([t], prices)
+    assert kept == [t] and dropped == []
+
+
+def test_price_confirm_home_favourite_rejected_above_2_2():
+    t = bfbm.make_tip("STRING", "Stoke v Hull", "HOME")
+    t.market_id, t.selection_id = "1.s", "11"
+    prices = {"1.s": {"11": 2.3, "22": 3.2, "33": 3.3}}   # 2.3 > home cap 2.2
+    kept, dropped = bfm.price_confirm_tips([t], prices)
+    assert dropped == [t]
+
+
+def test_price_confirm_away_favourite_allowed_up_to_2_0():
+    # Lugano away, 1.96 — a clear, short away favourite.
+    t = bfbm.make_tip("STRING", "Vaduz v Lugano", "AWAY")
+    t.market_id, t.selection_id = "1.l", "22"
+    prices = {"1.l": {"11": 3.6, "22": 1.96, "33": 3.5}}
+    kept, dropped = bfm.price_confirm_tips([t], prices)
+    assert kept == [t] and dropped == []
+
+
+def test_price_confirm_away_favourite_rejected_above_2_0():
+    # 2.1 is fine at home but too long for an away favourite (much less credence).
+    t = bfbm.make_tip("STRING", "Hull v Stoke", "AWAY")
+    t.market_id, t.selection_id = "1.a", "22"
+    prices = {"1.a": {"11": 3.4, "22": 2.1, "33": 3.3}}
+    kept, dropped = bfm.price_confirm_tips([t], prices)
+    assert dropped == [t]
