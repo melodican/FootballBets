@@ -35,8 +35,8 @@ from typing import Optional, Tuple
 from . import (analytics, betfair, betfair_markets, betwatch, bfbm,
                campaign as campaign_mod, dashboard, drive_sync, evaluate,
                geography, gsheet, hedging, inplay, journal, ledger, manifest,
-               notify, notify_email, notify_slack, numbers, positions, runner,
-               shortlist, staking)
+               notify, notify_email, notify_slack, numbers, over05, positions,
+               runner, shortlist, staking)
 
 
 def _parse_pair(text: Optional[str]) -> Tuple[Optional[float], Optional[float]]:
@@ -227,18 +227,22 @@ def _resolve_date(value):
     return value
 
 
-def _fetch_live(date, source="apifootball"):
+def _fetch_live(date, source="apifootball", with_recent=False):
     """Fetch a day's fixtures + tables from the chosen free/paid data source.
 
     'footballdata' -> football-data.org (free tier: the big leagues).
     'apifootball'  -> API-Football (needs a plan with current-season access).
+
+    ``with_recent`` pulls each on-method team's recent results too (one request
+    per team), so the O0.5 base-rate gate has its goals history. API-Football only.
     """
     date = _resolve_date(date)
     if source == "footballdata":
         from . import footballdata
         return footballdata.fixtures_for_date(date)
     from . import apifootball
-    return apifootball.fixtures_for_date(date, leagues=apifootball.load_watched_leagues())
+    return apifootball.fixtures_for_date(date, leagues=apifootball.load_watched_leagues(),
+                                         with_recent=with_recent)
 
 
 def _load_fixtures(args):
@@ -500,9 +504,12 @@ def cmd_scout(args) -> int:
     # bundled demo fixtures when a live fetch fails. Feeding fake games to a
     # live betting bot is the one thing we cannot allow. On any fetch failure,
     # publish nothing and exit non-zero so the scheduler/log flags it loudly.
+    markets = _parse_markets(args.markets)
     if getattr(args, "date", None):
         try:
-            fixtures = _fetch_live(args.date, getattr(args, "source", "apifootball"))
+            # O0.5 needs each team's recent goals history; pull it when goals are in play.
+            fixtures = _fetch_live(args.date, getattr(args, "source", "apifootball"),
+                                   with_recent=("goals" in markets))
         except Exception as exc:
             print(f"[scout {stamp}] LIVE FETCH FAILED ({exc}). "
                   "Sheet left untouched — nothing published.", file=sys.stderr)
@@ -513,10 +520,27 @@ def cmd_scout(args) -> int:
         print(f"[scout {stamp}] no --date or --file given; nothing to do.",
               file=sys.stderr)
         return 2
-    feed = runner.bfbm_feed(fixtures, provider=args.provider, goals_line=args.goals_line,
-                            min_score=args.min_score, top=args.top,
-                            include_unders=args.include_unders,
-                            markets=_parse_markets(args.markets))
+
+    # Two independent nets, merged: the widened O0.5 base-rate play (every
+    # on-method game whose goals history pays at the trigger) and the
+    # Top-vs-Whipping-Boys Match Odds back (hard-gated + price-confirmed later).
+    entries, skipped = [], []
+    if "goals" in markets:
+        o5 = runner.over05_feed(fixtures, provider=args.provider,
+                                goals_line=args.goals_line,
+                                price=getattr(args, "o05_price", over05.DEFAULT_TRIGGER_PRICE),
+                                commission=getattr(args, "o05_commission", 0.0),
+                                margin=getattr(args, "o05_margin", 0.0))
+        entries += o5.entries
+        skipped += o5.skipped
+    if "match_odds" in markets:
+        mo = runner.bfbm_feed(fixtures, provider=args.provider, goals_line=args.goals_line,
+                              min_score=args.min_score, top=args.top,
+                              include_unders=args.include_unders,
+                              markets=("match_odds",))
+        entries += mo.entries
+        skipped += mo.skipped
+    feed = runner.BfbmFeed(entries=entries, skipped=skipped)
 
     # Resolve the real Betfair id trio (EventId + MarketId + SelectionId) so BFBM
     # can fire — it bets on ids, not names, and won't place without them. Needs a

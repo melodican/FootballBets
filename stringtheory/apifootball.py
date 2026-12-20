@@ -90,6 +90,11 @@ class Client:
         return self.fetch("/fixtures/statistics",
                           {"fixture": fixture_id}).get("response", [])
 
+    def team_recent(self, team_id: int, last: int = 10) -> List[dict]:
+        """A team's most recent ``last`` fixtures (any competition), for O0.5 history."""
+        return self.fetch("/fixtures",
+                          {"team": team_id, "last": last}).get("response", [])
+
     def live_stats(self, fixture_id: int) -> Optional[LiveStats]:
         """Fetch one in-play fixture + its statistics → a LiveStats snapshot."""
         fx = self.fixture_by_id(fixture_id)
@@ -116,13 +121,39 @@ def _team_from_standing(row: dict) -> TeamForm:
     )
 
 
+def recent_total_goals(raw_fixtures: List[dict]) -> List[int]:
+    """Total goals (home+away) per FINISHED recent match, most-recent-first.
+
+    Pure: takes a ``/fixtures?team=..&last=..`` response list, keeps only decided
+    games (FT/AET/PEN), sorts newest-first by kickoff, and returns their totals —
+    the input both O0.5 gates need (a 0 is a 0-0; >=1 is a game with a goal).
+    """
+    decided = [fx for fx in raw_fixtures
+               if (fx.get("fixture", {}).get("status", {}).get("short") or "")
+               in ("FT", "AET", "PEN")]
+    decided.sort(key=lambda fx: fx.get("fixture", {}).get("date", "") or "",
+                 reverse=True)
+    totals: List[int] = []
+    for fx in decided:
+        g = fx.get("goals", {})
+        h, a = g.get("home"), g.get("away")
+        if h is None or a is None:
+            continue
+        totals.append(int(h) + int(a))
+    return totals
+
+
 def normalise(fixtures_raw: List[dict],
-              standings_by_league: Dict[int, List[dict]]) -> List[Fixture]:
+              standings_by_league: Dict[int, List[dict]],
+              recent_by_team: Optional[Dict[int, List[int]]] = None) -> List[Fixture]:
     """Turn raw API-Football fixtures + standings into Fixture objects.
 
     ``standings_by_league`` maps league_id -> list of standing rows (as returned
     by ``Client.standings``). Teams are matched to their standing row by team id.
+    ``recent_by_team`` (optional) maps team_id -> recent match total goals, which
+    is attached to each side for the O0.5 base-rate gate.
     """
+    recent_by_team = recent_by_team or {}
     out: List[Fixture] = []
     for fx in fixtures_raw:
         league = fx.get("league", {})
@@ -134,7 +165,9 @@ def normalise(fixtures_raw: List[dict],
 
         def form_for(team):
             row = by_id.get(team.get("id"))
-            return _team_from_standing(row) if row else TeamForm(name=team.get("name", "?"))
+            tf = _team_from_standing(row) if row else TeamForm(name=team.get("name", "?"))
+            tf.recent_goals = list(recent_by_team.get(team.get("id"), []))
+            return tf
 
         out.append(
             Fixture(
@@ -223,13 +256,19 @@ def load_watched_leagues(path: str = "data/leagues.json") -> Optional[set]:
 
 def fixtures_for_date(date: str, client: Optional[Client] = None,
                       season: Optional[int] = None,
-                      leagues: Optional[Iterable[int]] = None) -> List[Fixture]:
+                      leagues: Optional[Iterable[int]] = None,
+                      with_recent: bool = False, recent_last: int = 10) -> List[Fixture]:
     """Live path: fetch fixtures + the standings for each league in play.
 
     If ``leagues`` is given (a set/iterable of API-Football league IDs), only
     fixtures in those leagues are kept and only their tables are fetched — so a
     morning run costs ~1 + (leagues in play) requests instead of 100+.
+
+    ``with_recent`` additionally pulls each team's last ``recent_last`` results
+    (one request per team, so it adds up) to populate the O0.5 base-rate history.
+    Only teams in on-method (tradeable) leagues are fetched, to keep the bill down.
     """
+    from . import geography
     client = client or Client()
     raw = client.fixtures_by_date(date)
     season = season or int(date[:4])
@@ -244,4 +283,24 @@ def fixtures_for_date(date: str, client: Optional[Client] = None,
                 standings[lid] = client.standings(lid, fx["league"].get("season", season))
             except Exception:
                 standings[lid] = []
-    return normalise(raw, standings)
+
+    recent_by_team: Dict[int, List[int]] = {}
+    if with_recent:
+        wanted_ids: set = set()
+        for fx in raw:
+            league = fx.get("league", {})
+            if _competition_type(league) != "league":
+                continue
+            if not geography.assess_country(league.get("country", "?")).tradeable:
+                continue
+            for side in ("home", "away"):
+                tid = fx.get("teams", {}).get(side, {}).get("id")
+                if tid is not None:
+                    wanted_ids.add(tid)
+        for tid in wanted_ids:
+            try:
+                recent_by_team[tid] = recent_total_goals(client.team_recent(tid, recent_last))
+            except Exception:
+                recent_by_team[tid] = []
+
+    return normalise(raw, standings, recent_by_team)

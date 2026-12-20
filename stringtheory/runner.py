@@ -20,7 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional
 
-from . import bfbm, inplay, shortlist
+from . import bfbm, geography, inplay, over05, shortlist
 from .inplay import LiveRead, LiveStats
 from .shortlist import Fixture, ShortlistItem
 
@@ -171,6 +171,53 @@ def bfbm_feed(fixtures: List[Fixture], provider: str = "STRING",
             except ValueError as exc:
                 skipped.append((it.match, f"match odds: {exc}"))
 
+    return BfbmFeed(entries=entries, skipped=skipped)
+
+
+def over05_feed(fixtures: List[Fixture], provider: str = "STRING",
+                goals_line: str = "O0.5",
+                price: float = over05.DEFAULT_TRIGGER_PRICE,
+                commission: float = 0.0, recent: int = 5, margin: float = 0.0,
+                min_sample: int = 6, max_games: Optional[int] = None) -> BfbmFeed:
+    """The widened Over-0.5 net — every on-method game whose goals history pays.
+
+    Favourite-independent: scans ALL tradeable domestic-league fixtures (skipping
+    cups/internationals and UNDERS-lean leagues) and includes a game only when it
+    clears both O0.5 gates — no 0-0 in either side's last ``recent`` matches AND a
+    pooled Over-0.5 rate above the break-even for ``price`` (see over05). This is
+    the high-volume play, decoupled from the Top-vs-Whipping-Boys shortlist.
+
+    Needs each side's ``recent_goals`` populated (the data layer's with_recent
+    pull); a game with no history fails closed and is skipped.
+    """
+    entries: List[FeedEntry] = []
+    skipped: List[tuple] = []
+    for fx in fixtures:
+        match = f"{fx.home.name} v {fx.away.name}"
+        if not geography.is_tradeable_competition(fx.competition_type):
+            continue                      # cups/internationals: silent, off-method
+        geo = geography.assess_country(fx.country)
+        if not geo.tradeable:
+            continue                      # off-method country: silent
+        if geo.bias == geography.UNDERS:
+            skipped.append((match, "unders-lean league — O0.5 is not the play"))
+            continue
+        hg, ag = fx.home.recent_goals, fx.away.recent_goals
+        if over05.include_over05(hg, ag, price=price, commission=commission,
+                                 recent=recent, margin=margin, min_sample=min_sample):
+            pooled = [g for g in list(hg) + list(ag) if g is not None]
+            rate = over05.over05_rate(pooled) or 0.0
+            try:
+                tip = bfbm.make_tip(provider, match, goals_line, bet_type="BACK",
+                                    competition=fx.country)
+                entries.append(FeedEntry(tip=tip, score=round(rate * 100, 1)))
+            except ValueError as exc:
+                skipped.append((match, f"O0.5: {exc}"))
+        else:
+            skipped.append((match, "O0.5 gate: recent 0-0 or sub-break-even rate"))
+    entries.sort(key=lambda e: e.score, reverse=True)
+    if max_games is not None:
+        entries = entries[:max_games]
     return BfbmFeed(entries=entries, skipped=skipped)
 
 

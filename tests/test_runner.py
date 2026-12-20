@@ -120,3 +120,85 @@ def test_live_stats_from_raw_parses_api_football_shape():
     assert s.home_dangerous == 13 and s.away_dangerous == 2
     assert s.home_shots_on == 4 and s.away_shots_on == 0   # None → 0
     assert s.away_goals == 1
+
+
+# --- Over-0.5 widened net (favourite-independent high-volume play) ------------
+
+def _o5_fixture(home_name, away_name, country, hg, ag, *,
+                competition_type="league", league_size=16):
+    """A domestic-league fixture carrying each side's recent goal totals."""
+    return shortlist.Fixture(
+        league_name=f"{country} League", country=country,
+        competition_type=competition_type, fixture_id=9000, league_size=league_size,
+        home=shortlist.TeamForm(home_name, rank=8, played=15, goals_for=20,
+                                goals_against=18, form="WDLWD", recent_goals=hg),
+        away=shortlist.TeamForm(away_name, rank=9, played=15, goals_for=19,
+                                goals_against=19, form="DLWDW", recent_goals=ag),
+    )
+
+
+def test_over05_feed_includes_high_rate_goalless_free_game():
+    # No 0-0 in either last 5, pooled rate well above the 1.34 break-even (~75%).
+    fx = _o5_fixture("Sunderland", "Crystal Palace", "England",
+                     [3, 1, 2, 4, 1], [2, 2, 1, 3, 1])
+    feed = runner.over05_feed([fx])
+    assert [e.tip.event_name for e in feed.entries] == ["Sunderland v Crystal Palace"]
+    e = feed.entries[0]
+    assert e.tip.market_type == "OVER_UNDER_05" and e.tip.bet_type == "BACK"
+    assert e.score == 100.0                      # every recent game had a goal
+
+
+def test_over05_feed_skips_recent_goalless():
+    # A single 0-0 in the last 5 (a 0 total) bars the game outright.
+    fx = _o5_fixture("Team A", "Team B", "England",
+                     [0, 1, 2, 1, 3], [2, 2, 1, 3, 1])
+    feed = runner.over05_feed([fx])
+    assert feed.entries == []
+    assert any("recent 0-0" in reason for _, reason in feed.skipped)
+
+
+def test_over05_feed_skips_sub_breakeven_rate():
+    # Last 5 each are goal-rich (no 0-0 gate trip), but 0-0s earlier in the
+    # 10-game sample drag the pooled rate below the 1.34 break-even (~75%).
+    fx = _o5_fixture("Team C", "Team D", "England",
+                     [1, 1, 1, 1, 1, 0, 0, 0, 0, 0],
+                     [1, 1, 1, 1, 1, 0, 0, 0, 0, 0])
+    feed = runner.over05_feed([fx])
+    assert feed.entries == []                     # pooled 10/20 = 50% < 75%
+    assert any("sub-break-even" in reason for _, reason in feed.skipped)
+
+
+def test_over05_feed_fails_closed_without_recent_history():
+    # The data layer couldn't populate recent_goals — never guess, just skip.
+    fx = _o5_fixture("Team E", "Team F", "England", [], [])
+    feed = runner.over05_feed([fx])
+    assert feed.entries == []
+
+
+def test_over05_feed_skips_unders_lean_league():
+    # Japan is UNDERS-biased — the O0.5 overs play is explicitly not for it.
+    fx = _o5_fixture("Kashima", "Sanfrecce", "Japan",
+                     [3, 2, 4, 1, 2], [2, 3, 1, 2, 4])
+    feed = runner.over05_feed([fx])
+    assert feed.entries == []
+    assert any("unders" in reason.lower() for _, reason in feed.skipped)
+
+
+def test_over05_feed_skips_cups_and_internationals_silently():
+    cup = _o5_fixture("Juve", "Verona", "Italy", [3, 2, 1, 2, 3], [2, 1, 2, 3, 1],
+                      competition_type="cup")
+    feed = runner.over05_feed([cup])
+    assert feed.entries == []
+    assert feed.skipped == []                    # off-method: silent, not noisy
+
+
+def test_recent_total_goals_decided_only_newest_first():
+    raw = [
+        {"fixture": {"date": "2026-01-10T15:00:00+00:00",
+                     "status": {"short": "FT"}}, "goals": {"home": 2, "away": 1}},
+        {"fixture": {"date": "2026-01-17T15:00:00+00:00",
+                     "status": {"short": "FT"}}, "goals": {"home": 0, "away": 0}},
+        {"fixture": {"date": "2026-01-24T15:00:00+00:00",
+                     "status": {"short": "NS"}}, "goals": {"home": None, "away": None}},
+    ]
+    assert apifootball.recent_total_goals(raw) == [0, 3]   # newest first; NS dropped

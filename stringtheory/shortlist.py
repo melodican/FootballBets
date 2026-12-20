@@ -30,6 +30,7 @@ class TeamForm:
     goals_for: int = 0
     goals_against: int = 0
     form: str = ""                      # recent results, most recent last, e.g. "WWDLW"
+    recent_goals: List[int] = field(default_factory=list)  # total goals per recent match, most-recent-first (for O0.5)
 
     @property
     def gf_pg(self) -> float:
@@ -66,6 +67,7 @@ def fixture_from_dict(d: dict) -> "Fixture":
             name=t.get("name", "?"), rank=t.get("rank"), points=t.get("points"),
             played=t.get("played", 0), goals_for=t.get("goals_for", 0),
             goals_against=t.get("goals_against", 0), form=t.get("form", ""),
+            recent_goals=list(t.get("recent_goals", []) or []),
         )
     return Fixture(
         league_name=d.get("league_name", "?"), country=d.get("country", "?"),
