@@ -85,7 +85,32 @@ class BfbmFeed:
         return [e.tip for e in self.entries]
 
 
-DEFAULT_MARKETS = ("goals", "match_odds")
+# Match Odds is OFF by default: its selection backs a team the league table ranks
+# highest, which ignores home advantage and the market price and misfired live
+# (backing market underdogs and mid-table coin-flips). It only arms when a caller
+# explicitly asks for it AND the game is a genuine Top-vs-Whipping-Boys mismatch
+# (_strong_favourite). The O0.5 goals leg — price-triggered in-play — is unaffected.
+DEFAULT_MARKETS = ("goals",)
+
+
+def _strong_favourite(fx) -> bool:
+    """True only for a genuine Top-vs-Whipping-Boys mismatch worth backing.
+
+    Both ranks known; the favourite sits in the top slice of the table AND the
+    underdog in the bottom slice, with a gap of at least half the division. This
+    rejects the mid-table near-level games (6th v 4th, 12th v 9th) that a plain
+    rank difference would wrongly wave through as a "clear favourite" — including
+    ones the market prices the other way. Fails closed when the table is unknown,
+    so a missing rank never arms a blind Match Odds bet.
+    """
+    h, a = fx.home.rank, fx.away.rank
+    n = fx.league_size or 0
+    if h is None or a is None or n < 4:
+        return False
+    fav, dog = (h, a) if h < a else (a, h)       # smaller rank number = higher
+    top_slice = max(1, round(n / 4))
+    bottom_slice = n - top_slice + 1
+    return fav <= top_slice and dog >= bottom_slice and abs(h - a) >= n // 2
 
 
 def bfbm_feed(fixtures: List[Fixture], provider: str = "STRING",
@@ -128,13 +153,16 @@ def bfbm_feed(fixtures: List[Fixture], provider: str = "STRING",
             except ValueError as exc:
                 skipped.append((it.match, str(exc)))
 
-        # Back the favourite to win — only a CLEAR favourite (a real rank gap),
-        # never on unders and never a coin-flip the tie-break merely labelled.
-        home_rank, away_rank = it.fixture.home.rank, it.fixture.away.rank
-        clear_favourite = (it.favourite and not is_unders
-                           and home_rank is not None and away_rank is not None
-                           and home_rank != away_rank)
-        if "match_odds" in markets and clear_favourite:
+        # Back the favourite to win — the Top-vs-Whipping-Boys play. ONLY a
+        # genuine mismatch: a real top side against a real whipping boy. A plain
+        # rank difference is NOT enough — a mid-table pair two places apart (6th
+        # v 4th, 12th v 9th) is a coin-flip at short odds, and league rank can't
+        # see home advantage or the market, so it can even label the market
+        # underdog the "favourite". _strong_favourite demands a wide, unambiguous
+        # table gap; price confirmation is the next layer (see module note).
+        strong = (it.favourite and not is_unders
+                  and _strong_favourite(it.fixture))
+        if "match_odds" in markets and strong:
             side = "HOME" if it.favourite == it.fixture.home.name else "AWAY"
             try:
                 tip = bfbm.make_tip(provider, it.match, side, bet_type="BACK",

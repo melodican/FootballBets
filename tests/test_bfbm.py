@@ -152,6 +152,42 @@ def test_feed_match_odds_skipped_without_clear_favourite():
     assert feed.tips == []
 
 
+def test_feed_match_odds_skips_midtable_near_level():
+    from stringtheory import runner
+    # Live misfire #1 (Feyenoord 6th v Twente 4th): both mid-table, a coin-flip.
+    # League rank would call the away side "favourite" (and the market had it the
+    # other way). The method must NOT arm this.
+    fx = _fx("Feyen", "Twen", hr=6, ar=4, hform="LWLDL", aform="WLWLL")
+    feed = runner.bfbm_feed([fx], min_score=0.0, markets=("match_odds",))
+    assert feed.tips == []
+
+
+def test_feed_match_odds_skips_small_gap():
+    from stringtheory import runner
+    # Live misfire #2 (Cambuur 12th v Groningen 9th): three places, ~even money.
+    fx = _fx("Camb", "Gron", hr=12, ar=9, hform="LWDLW", aform="WDLDW")
+    feed = runner.bfbm_feed([fx], min_score=0.0, markets=("match_odds",))
+    assert feed.tips == []
+
+
+def test_feed_match_odds_arms_genuine_top_vs_whipping_boys():
+    from stringtheory import runner
+    # 1st v 20th is the real shape — still armed when match_odds is requested.
+    feed = runner.bfbm_feed([_fx("Top", "Bottom", hr=1, ar=20)],
+                            min_score=0.0, markets=("match_odds",))
+    assert [t.selection_name for t in feed.tips] == ["Top"]
+
+
+def test_match_odds_off_by_default():
+    from stringtheory import runner
+    # Default feed is goals-only: even a genuine mismatch gets no MATCH_ODDS row
+    # unless the caller opts in with markets=(..., "match_odds").
+    assert "match_odds" not in runner.DEFAULT_MARKETS
+    feed = runner.bfbm_feed([_fx("Top", "Bottom", hr=1, ar=20)], min_score=0.0)
+    assert all(t.market_type != "MATCH_ODDS" for t in feed.tips)
+    assert any(t.market_type == "OVER_UNDER_05" for t in feed.tips)
+
+
 def test_scout_summary_format():
     from stringtheory import runner
     feed = runner.bfbm_feed([_fx("Top", "Bottom")], min_score=0.0)

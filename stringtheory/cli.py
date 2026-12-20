@@ -28,13 +28,15 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import os
 import sys
 from typing import Optional, Tuple
 
 from . import (analytics, betfair, betfair_markets, betwatch, bfbm,
-               campaign as campaign_mod, dashboard, evaluate, geography, gsheet,
-               hedging, inplay, journal, ledger, manifest, notify, notify_email,
-               notify_slack, numbers, positions, runner, shortlist, staking)
+               campaign as campaign_mod, dashboard, drive_sync, evaluate,
+               geography, gsheet, hedging, inplay, journal, ledger, manifest,
+               notify, notify_email, notify_slack, numbers, positions, runner,
+               shortlist, staking)
 
 
 def _parse_pair(text: Optional[str]) -> Tuple[Optional[float], Optional[float]]:
@@ -800,6 +802,7 @@ def cmd_ledger_sync(args) -> int:
                                   campaign=camp,
                                   min_n=getattr(args, "min_n", 20) or 20)
         print(f"[ledger] dashboard refreshed -> {dpath}", file=sys.stderr)
+        _maybe_sync_drive(dpath, args)
     except Exception as exc:  # noqa: BLE001 - the view must never sink the book
         print(f"[ledger] dashboard refresh skipped ({exc}).", file=sys.stderr)
 
@@ -808,14 +811,31 @@ def cmd_ledger_sync(args) -> int:
     return 0
 
 
+def _maybe_sync_drive(dpath, args) -> None:
+    """Best-effort push of the dashboard to Drive (phone view). Never fatal.
+
+    Only runs when a folder is configured (--drive-folder or $STRING_DRIVE_FOLDER)
+    so the default offline flow is untouched.
+    """
+    folder = (getattr(args, "drive_folder", None)
+              or os.environ.get("STRING_DRIVE_FOLDER"))
+    if not folder:
+        return
+    creds = getattr(args, "credentials", None) or "service_account.json"
+    try:
+        link = drive_sync.sync_dashboard(dpath, folder, creds)
+        print(f"[ledger] dashboard synced to Drive -> {link}", file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001 - the phone view must never sink the book
+        print(f"[ledger] Drive sync skipped ({exc}).", file=sys.stderr)
+
+
 def cmd_ledger_dashboard(args) -> int:
     """Render the self-contained HTML dashboard from the captured positions.
 
     Offline: reads the analytics CSV the sync built (plus the campaign roll) and
     writes one dependency-free HTML page. Open it in any browser — on the mini, or
-    synced to Drive for the phone.
+    synced to Drive for the phone (--drive-folder / $STRING_DRIVE_FOLDER).
     """
-    import os
     apath = (getattr(args, "analytics_path", None)
              or os.environ.get("STRING_ANALYTICS_PATH")
              or analytics.DEFAULT_ANALYTICS_PATH)
@@ -828,6 +848,7 @@ def cmd_ledger_dashboard(args) -> int:
     dashboard.write_dashboard(rows, dpath, campaign=camp,
                               min_n=getattr(args, "min_n", 20))
     print(f"Dashboard written ({len(rows)} position(s)) -> {dpath}")
+    _maybe_sync_drive(dpath, args)
     return 0
 
 
@@ -1022,8 +1043,10 @@ def build_parser() -> argparse.ArgumentParser:
     bf.add_argument("--top", type=int, default=12, help="Scout mode: max games")
     bf.add_argument("--include-unders", action="store_true", dest="include_unders",
                     help="Scout mode: also feed unders-lean games (off by default)")
-    bf.add_argument("--markets", default="goals,match_odds",
-                    help="Scout mode: which markets to feed (goals,match_odds)")
+    bf.add_argument("--markets", default="goals",
+                    help="Scout mode: which markets to feed. Default goals only; "
+                         "add match_odds to re-enable the Top-vs-Whipping-Boys back "
+                         "(now gated to genuine mismatches): --markets goals,match_odds")
     bf.add_argument("--out", help="Write CSV to this path (default: stdout)")
     bf.add_argument("--sheet-id", dest="sheet_id",
                     help="Publish the feed to this Google Sheet id (needs gspread + creds on the mini)")
@@ -1045,8 +1068,10 @@ def build_parser() -> argparse.ArgumentParser:
     sc.add_argument("--top", type=int, default=12, help="Max games")
     sc.add_argument("--include-unders", action="store_true", dest="include_unders",
                     help="Also feed unders-lean games (off by default)")
-    sc.add_argument("--markets", default="goals,match_odds",
-                    help="Which markets to feed (goals,match_odds)")
+    sc.add_argument("--markets", default="goals",
+                    help="Which markets to feed. Default goals only; add match_odds "
+                         "to re-enable the (now hard-gated) favourite back: "
+                         "--markets goals,match_odds")
     sc.add_argument("--sheet-id", dest="sheet_id",
                     help="Publish the feed to this Google Sheet id")
     sc.add_argument("--worksheet", default="", help="Sheet tab (blank = first/default tab)")
@@ -1070,7 +1095,7 @@ def build_parser() -> argparse.ArgumentParser:
     bc.add_argument("--min-score", type=float, default=55.0, dest="min_score")
     bc.add_argument("--top", type=int, default=12)
     bc.add_argument("--include-unders", action="store_true", dest="include_unders")
-    bc.add_argument("--markets", default="goals,match_odds")
+    bc.add_argument("--markets", default="goals")
     bc.set_defaults(func=cmd_betfair_check)
 
     wb = sub.add_parser("watch-bets",
