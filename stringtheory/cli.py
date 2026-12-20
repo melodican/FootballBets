@@ -32,8 +32,8 @@ import sys
 from typing import Optional, Tuple
 
 from . import (analytics, betfair, betfair_markets, betwatch, bfbm,
-               campaign as campaign_mod, evaluate, geography, gsheet, hedging,
-               inplay, journal, ledger, manifest, notify, notify_email,
+               campaign as campaign_mod, dashboard, evaluate, geography, gsheet,
+               hedging, inplay, journal, ledger, manifest, notify, notify_email,
                notify_slack, numbers, positions, runner, shortlist, staking)
 
 
@@ -744,6 +744,16 @@ def cmd_ledger_sync(args) -> int:
         print(f"[ledger] name enrichment skipped ({exc}); using ids.",
               file=sys.stderr)
 
+    # Arm-time truth wins: the Scout manifest captured event / market / runner /
+    # competition while each market was OPEN, so it stays reliable after
+    # settlement (when the live catalogue drops competition and often the market
+    # type). Merge it over the Betfair lookup — manifest first — so the ledger and
+    # the learning rows carry real league names, not "?" / "market".
+    enrich_manifest = (getattr(args, "manifest", None)
+                       or os.environ.get("STRING_MANIFEST_PATH")
+                       or manifest.DEFAULT_MANIFEST_PATH)
+    catalogue = manifest.merge_catalogues(manifest.catalogue(enrich_manifest), catalogue)
+
     existing = ledger.existing_bet_ids(args.path)
     trades = ledger.new_trades(orders, existing_ids=existing,
                                strategy_ref=strategy_ref,
@@ -776,8 +786,48 @@ def cmd_ledger_sync(args) -> int:
     except Exception as exc:  # noqa: BLE001 - capture is additive, never fatal
         print(f"[ledger] learning capture skipped ({exc}).", file=sys.stderr)
 
+    # Refresh the self-contained HTML dashboard so every reconcile updates the
+    # view (open it on the mini, or sync to Drive for the phone). Never fatal.
+    try:
+        apath = (getattr(args, "analytics_path", None)
+                 or os.environ.get("STRING_ANALYTICS_PATH")
+                 or analytics.DEFAULT_ANALYTICS_PATH)
+        dpath = (getattr(args, "dashboard_path", None)
+                 or os.environ.get("STRING_DASHBOARD_PATH")
+                 or dashboard.DEFAULT_DASHBOARD_PATH)
+        camp = campaign_mod.Campaign.load(campaign_mod.DEFAULT_PATH)
+        dashboard.write_dashboard(analytics.load_positions(apath), dpath,
+                                  campaign=camp,
+                                  min_n=getattr(args, "min_n", 20) or 20)
+        print(f"[ledger] dashboard refreshed -> {dpath}", file=sys.stderr)
+    except Exception as exc:  # noqa: BLE001 - the view must never sink the book
+        print(f"[ledger] dashboard refresh skipped ({exc}).", file=sys.stderr)
+
     if getattr(args, "report", False):
         print(journal.format_report(args.path))
+    return 0
+
+
+def cmd_ledger_dashboard(args) -> int:
+    """Render the self-contained HTML dashboard from the captured positions.
+
+    Offline: reads the analytics CSV the sync built (plus the campaign roll) and
+    writes one dependency-free HTML page. Open it in any browser — on the mini, or
+    synced to Drive for the phone.
+    """
+    import os
+    apath = (getattr(args, "analytics_path", None)
+             or os.environ.get("STRING_ANALYTICS_PATH")
+             or analytics.DEFAULT_ANALYTICS_PATH)
+    dpath = (getattr(args, "out", None)
+             or os.environ.get("STRING_DASHBOARD_PATH")
+             or dashboard.DEFAULT_DASHBOARD_PATH)
+    rows = analytics.load_positions(apath)
+    camp = campaign_mod.Campaign.load(getattr(args, "campaign_path", None)
+                                      or campaign_mod.DEFAULT_PATH)
+    dashboard.write_dashboard(rows, dpath, campaign=camp,
+                              min_n=getattr(args, "min_n", 20))
+    print(f"Dashboard written ({len(rows)} position(s)) -> {dpath}")
     return 0
 
 
@@ -1060,6 +1110,9 @@ def build_parser() -> argparse.ArgumentParser:
                      help="Learning-capture CSV: one rich row per position with "
                           "the ride-vs-hedge counterfactual (default: "
                           f"$STRING_ANALYTICS_PATH or {analytics.DEFAULT_ANALYTICS_PATH})")
+    lsy.add_argument("--dashboard-path", dest="dashboard_path", default=None,
+                     help="HTML dashboard refreshed after each sync (default: "
+                          f"$STRING_DASHBOARD_PATH or {dashboard.DEFAULT_DASHBOARD_PATH})")
     lsy.set_defaults(func=cmd_ledger_sync)
 
     ll = sub.add_parser("ledger-learn",
@@ -1071,6 +1124,21 @@ def build_parser() -> argparse.ArgumentParser:
     ll.add_argument("--min-n", dest="min_n", type=int, default=20,
                     help="Flag any segment bucket below this many bets as noise")
     ll.set_defaults(func=cmd_ledger_learn)
+
+    ld = sub.add_parser("ledger-dashboard",
+                        help="Render the self-contained HTML dashboard from the "
+                             "captured positions (offline; open in any browser)")
+    ld.add_argument("--analytics-path", dest="analytics_path", default=None,
+                    help="Learning-capture CSV (default: $STRING_ANALYTICS_PATH or "
+                         f"{analytics.DEFAULT_ANALYTICS_PATH})")
+    ld.add_argument("--out", default=None,
+                    help="HTML file to write (default: $STRING_DASHBOARD_PATH or "
+                         f"{dashboard.DEFAULT_DASHBOARD_PATH})")
+    ld.add_argument("--campaign-path", dest="campaign_path", default=None,
+                    help=f"Campaign JSON for the bankroll tiles (default: {campaign_mod.DEFAULT_PATH})")
+    ld.add_argument("--min-n", dest="min_n", type=int, default=20,
+                    help="Flag any segment bucket below this many bets as noise")
+    ld.set_defaults(func=cmd_ledger_dashboard)
 
     return p
 

@@ -122,7 +122,8 @@ def bfbm_feed(fixtures: List[Fixture], provider: str = "STRING",
         if "goals" in markets:
             market = "U2.5" if is_unders else goals_line
             try:
-                tip = bfbm.make_tip(provider, it.match, market, bet_type="BACK")
+                tip = bfbm.make_tip(provider, it.match, market, bet_type="BACK",
+                                    competition=it.fixture.country)
                 entries.append(FeedEntry(tip=tip, score=it.score))
             except ValueError as exc:
                 skipped.append((it.match, str(exc)))
@@ -136,7 +137,8 @@ def bfbm_feed(fixtures: List[Fixture], provider: str = "STRING",
         if "match_odds" in markets and clear_favourite:
             side = "HOME" if it.favourite == it.fixture.home.name else "AWAY"
             try:
-                tip = bfbm.make_tip(provider, it.match, side, bet_type="BACK")
+                tip = bfbm.make_tip(provider, it.match, side, bet_type="BACK",
+                                    competition=it.fixture.country)
                 entries.append(FeedEntry(tip=tip, score=it.score))
             except ValueError as exc:
                 skipped.append((it.match, f"match odds: {exc}"))

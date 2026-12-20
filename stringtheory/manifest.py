@@ -22,7 +22,8 @@ from typing import Iterable, Optional, Set, Tuple
 # the CLI/wrapper point at that via STRING_MANIFEST_PATH.
 DEFAULT_MANIFEST_PATH = "data/scout_manifest.csv"
 
-FIELDS = ["date", "market_id", "selection_id", "event", "market_type", "selection"]
+FIELDS = ["date", "market_id", "selection_id", "event", "market_type",
+          "selection", "competition"]
 
 Key = Tuple[str, str]
 
@@ -43,6 +44,66 @@ def load_keys(path: str) -> Set[Key]:
     except FileNotFoundError:
         pass
     return keys
+
+
+def catalogue(path: str) -> dict:
+    """A ``describe_markets``-shaped lookup built from the manifest.
+
+    Returns ``{market_id: {"event", "marketType", "competition", "runners":
+    {selection_id: name}}}`` — the names/league the Scout captured *at arm-time*,
+    while each market was still open. That makes it reliable even after the market
+    closes, which is exactly when Betfair's ``listMarketCatalogue`` stops returning
+    competition (and, for settled markets, often the market type). Missing file ->
+    empty dict.
+    """
+    out: dict = {}
+    try:
+        with open(path, newline="", encoding="utf-8") as fh:
+            for row in csv.DictReader(fh):
+                mid = (row.get("market_id") or "").strip()
+                if not mid:
+                    continue
+                entry = out.setdefault(mid, {
+                    "event": "", "marketType": "", "competition": "", "runners": {},
+                })
+                entry["event"] = entry["event"] or (row.get("event") or "").strip()
+                entry["marketType"] = (entry["marketType"]
+                                       or (row.get("market_type") or "").strip())
+                entry["competition"] = (entry["competition"]
+                                        or (row.get("competition") or "").strip())
+                sid = (row.get("selection_id") or "").strip()
+                sel = (row.get("selection") or "").strip()
+                if sid and sel:
+                    entry["runners"][sid] = sel
+    except FileNotFoundError:
+        pass
+    return out
+
+
+def merge_catalogues(primary: Optional[dict], secondary: Optional[dict]) -> dict:
+    """Combine two ``describe_markets``-shaped lookups; ``primary`` wins per field.
+
+    A non-empty value in ``primary`` is kept, else ``secondary``'s is used; runner
+    maps are unioned (primary's names win on a shared selection id). Lets the
+    reliable arm-time manifest (primary) supply event / market / competition /
+    runner names, falling back to a live Betfair catalogue (secondary) for anything
+    it doesn't carry. Either argument may be ``None``.
+    """
+    primary = primary or {}
+    secondary = secondary or {}
+    out: dict = {}
+    for mid in set(primary) | set(secondary):
+        p = primary.get(mid) or {}
+        s = secondary.get(mid) or {}
+        runners = dict(s.get("runners") or {})
+        runners.update(p.get("runners") or {})
+        out[mid] = {
+            "event": p.get("event") or s.get("event") or "",
+            "marketType": p.get("marketType") or s.get("marketType") or "",
+            "competition": p.get("competition") or s.get("competition") or "",
+            "runners": runners,
+        }
+    return out
 
 
 def record(tips: Iterable, path: str, *, date: Optional[str] = None) -> int:
@@ -72,6 +133,7 @@ def record(tips: Iterable, path: str, *, date: Optional[str] = None) -> int:
             "event": getattr(tip, "event_name", "") or "",
             "market_type": getattr(tip, "market_type", "") or "",
             "selection": getattr(tip, "selection_name", "") or "",
+            "competition": getattr(tip, "competition", "") or "",
         })
     if not new_rows:
         return 0

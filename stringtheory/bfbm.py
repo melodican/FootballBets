@@ -126,6 +126,7 @@ class Tip:
     market_id: str = ""             # Betfair MarketId, e.g. 1.266857690
     selection_id: str = ""          # Betfair SelectionId (runner id) within that market
     event_id: str = ""              # Betfair EventId
+    competition: str = ""           # country/league, captured at arm-time (for per-country learning)
     handicap: str = ""
     start_time: str = ""            # UTC if supplied; blank is fine for in-play
     min_price: Optional[float] = None
@@ -144,7 +145,7 @@ class Tip:
 
 
 def make_tip(provider: str, event_name: str, market: str, *,
-             bet_type: str = "BACK", market_id: str = "",
+             bet_type: str = "BACK", market_id: str = "", competition: str = "",
              start_time: str = "", min_price: Optional[float] = None,
              max_price: Optional[float] = None) -> Tip:
     """Build a Tip from a market key, resolving the teams from the event name."""
@@ -152,8 +153,8 @@ def make_tip(provider: str, event_name: str, market: str, *,
     market_type, selection = resolve_market(market, home, away)
     return Tip(provider=provider, event_name=event_name,
                market_type=market_type, selection_name=selection,
-               bet_type=bet_type, market_id=market_id, start_time=start_time,
-               min_price=min_price, max_price=max_price)
+               bet_type=bet_type, market_id=market_id, competition=competition,
+               start_time=start_time, min_price=min_price, max_price=max_price)
 
 
 def to_csv(tips: list[Tip]) -> str:
