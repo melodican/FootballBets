@@ -504,6 +504,37 @@ def confirm_favourite(prices: Dict[str, float], backed_selection_id: str,
     return backed <= max_fav_price and all(backed < o for o in others)
 
 
+# "Fade the fallen giant" underdog band: back the in-form side only when the
+# market makes it a genuine but not hopeless underdog. Below the floor it's not an
+# underdog (no mispricing to exploit); above the ceiling it's a longshot, not a
+# fade. The whole play is UNPROVEN (the backtest rated it marginal), so the band
+# is deliberately tight.
+FADE_PRICE_FLOOR = 2.2
+FADE_PRICE_CEILING = 4.5
+
+
+def confirm_underdog(prices: Dict[str, float], backed_selection_id: str,
+                     floor: float = FADE_PRICE_FLOOR,
+                     ceiling: float = FADE_PRICE_CEILING) -> bool:
+    """True iff the backed runner is a genuine market underdog in the fade band.
+
+    The backed selection's live price must sit within [floor, ceiling] AND it must
+    not be the shortest-priced runner (an underdog is never the favourite). Fails
+    closed on missing/zero prices — a market we can't read never confirms a bet.
+    """
+    if not prices or not backed_selection_id:
+        return False
+    backed = prices.get(str(backed_selection_id))
+    if not backed or backed <= 1.0:
+        return False
+    if not (floor <= backed <= ceiling):
+        return False
+    others = [p for sid, p in prices.items()
+              if sid != str(backed_selection_id) and p]
+    # Must be an underdog: at least one other runner is shorter (the favourite).
+    return any(o < backed for o in others)
+
+
 def _venue_cap(tip) -> float:
     """The price ceiling for this Match Odds tip, by whether we back home or away.
 

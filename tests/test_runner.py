@@ -231,3 +231,48 @@ def test_goals_so_far_none_before_kickoff_total_when_live():
     assert apifootball._goals_so_far(live_0_0) == 0
     assert apifootball._goals_so_far(live_2_1) == 3
     assert apifootball._goals_so_far(full_time) == 2
+
+
+# --- fade-the-fallen-giant (UNPROVEN opt-in play) ----------------------------
+
+def _fade_fixture(home_name, away_name, country, home_form, away_form,
+                  competition_type="league"):
+    return shortlist.Fixture(
+        league_name=f"{country} League", country=country,
+        competition_type=competition_type, fixture_id=7700, league_size=18,
+        home=shortlist.TeamForm(home_name, rank=3, played=16, goals_for=30,
+                                goals_against=20, form=home_form),
+        away=shortlist.TeamForm(away_name, rank=6, played=16, goals_for=28,
+                                goals_against=22, form=away_form),
+    )
+
+
+def test_fade_feed_backs_in_form_away_against_struggling_home():
+    # Away five points of form clear of home -> back the away side (Match Odds).
+    fx = _fade_fixture("Feyenoord", "Twente", "Netherlands",
+                       home_form="LLDLL", away_form="LWWDW")   # 1 vs 10 pts
+    feed = runner.fade_feed([fx], gap=4)
+    assert [e.tip.event_name for e in feed.entries] == ["Feyenoord v Twente"]
+    e = feed.entries[0]
+    assert e.tip.market_type == "MATCH_ODDS" and e.tip.selection_name == "Twente"
+    assert e.tip.bet_type == "BACK"
+
+
+def test_fade_feed_passes_when_form_gap_too_small():
+    fx = _fade_fixture("A", "B", "England", home_form="WWDLW", away_form="WDWLD")
+    feed = runner.fade_feed([fx], gap=4)
+    assert feed.entries == []
+
+
+def test_fade_feed_fails_closed_on_thin_form():
+    fx = _fade_fixture("A", "B", "England", home_form="L", away_form="WW")
+    feed = runner.fade_feed([fx], gap=4, min_games=3)
+    assert feed.entries == []
+    assert any("thin form" in reason for _, reason in feed.skipped)
+
+
+def test_fade_feed_skips_cups_and_internationals():
+    fx = _fade_fixture("A", "B", "Italy", home_form="LLLLL", away_form="WWWWW",
+                       competition_type="cup")
+    feed = runner.fade_feed([fx], gap=4)
+    assert feed.entries == [] and feed.skipped == []     # off-method, silent

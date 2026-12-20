@@ -284,3 +284,34 @@ def test_price_confirm_away_favourite_rejected_above_2_0():
     prices = {"1.a": {"11": 3.4, "22": 2.1, "33": 3.3}}
     kept, dropped = bfm.price_confirm_tips([t], prices)
     assert dropped == [t]
+
+
+def test_confirm_underdog_accepts_genuine_underdog_in_band():
+    from stringtheory import betfair_markets as bm
+    # Backed (id 2) at 3.0 is an underdog (fav id 1 at 1.5) and inside [2.2, 4.5].
+    prices = {"1": 1.5, "2": 3.0, "3": 5.0}
+    assert bm.confirm_underdog(prices, "2") is True
+
+
+def test_confirm_underdog_rejects_the_favourite():
+    from stringtheory import betfair_markets as bm
+    prices = {"1": 1.8, "2": 3.0}
+    assert bm.confirm_underdog(prices, "1") is False     # shortest = favourite
+
+
+def test_confirm_underdog_rejects_longshot_above_ceiling():
+    from stringtheory import betfair_markets as bm
+    prices = {"1": 1.3, "2": 6.0}
+    assert bm.confirm_underdog(prices, "2") is False     # 6.0 > 4.5 ceiling
+
+
+def test_confirm_underdog_rejects_below_floor():
+    from stringtheory import betfair_markets as bm
+    prices = {"1": 1.9, "2": 2.0}
+    assert bm.confirm_underdog(prices, "2") is False     # 2.0 < 2.2 floor
+
+
+def test_confirm_underdog_fails_closed_without_prices():
+    from stringtheory import betfair_markets as bm
+    assert bm.confirm_underdog({}, "2") is False
+    assert bm.confirm_underdog({"2": 3.0}, "") is False

@@ -226,6 +226,52 @@ def over05_feed(fixtures: List[Fixture], provider: str = "STRING",
     return BfbmFeed(entries=entries, skipped=skipped)
 
 
+def _form_points(form: str) -> int:
+    """Points from a form string (W=3, D=1, L=0); other characters ignored."""
+    return sum({"W": 3, "D": 1, "L": 0}.get(c.upper(), 0) for c in (form or ""))
+
+
+def fade_feed(fixtures: List[Fixture], provider: str = "STRING",
+              gap: int = 4, min_games: int = 3,
+              max_games: Optional[int] = None) -> BfbmFeed:
+    """Fade-the-fallen-giant: back the in-form AWAY side vs a struggling home side.
+
+    UNPROVEN — the 605-game backtest rated this edge marginal, so it is OFF by
+    default and opt-in via the "fade" market. It arms a MATCH_ODDS BACK on the
+    away team only when the away side's recent form is markedly better than the
+    home side's (by >= ``gap`` points over their form strings). The underdog
+    PRICE band is enforced downstream at resolve time (confirm_underdog), so a
+    fade only ever fires when the market actually makes that in-form side an
+    underdog — the mispricing the play is meant to exploit. Fails closed on a
+    thin form sample; silently passes games where the gap is too small.
+    """
+    entries: List[FeedEntry] = []
+    skipped: List[tuple] = []
+    for fx in fixtures:
+        match = f"{fx.home.name} v {fx.away.name}"
+        if not geography.is_tradeable_competition(fx.competition_type):
+            continue                      # cups/internationals: off-method, silent
+        if not geography.assess_country(fx.country).tradeable:
+            continue                      # off-method country: silent
+        hform, aform = fx.home.form or "", fx.away.form or ""
+        if len(hform) < min_games or len(aform) < min_games:
+            skipped.append((match, "fade: thin form sample — fails closed"))
+            continue
+        gap_pts = _form_points(aform) - _form_points(hform)
+        if gap_pts >= gap:
+            try:
+                tip = bfbm.make_tip(provider, match, "AWAY", bet_type="BACK",
+                                    competition=fx.country)
+                entries.append(FeedEntry(tip=tip, score=float(gap_pts)))
+            except ValueError as exc:
+                skipped.append((match, f"fade: {exc}"))
+        # gap too small => not a fallen-giant spot; pass silently (would be noise).
+    entries.sort(key=lambda e: e.score, reverse=True)
+    if max_games is not None:
+        entries = entries[:max_games]
+    return BfbmFeed(entries=entries, skipped=skipped)
+
+
 def scout_summary(feed: BfbmFeed, header: str = "Scouted today") -> str:
     """Channel-neutral summary of what the Scout fed BFBM: Match / Market / score.
 

@@ -384,12 +384,44 @@ def cmd_campaign(args) -> int:
 
 def _parse_markets(text: str) -> tuple:
     """Parse a comma-separated --markets string into a validated tuple."""
-    allowed = {"goals", "match_odds"}
+    allowed = {"goals", "match_odds", "fade"}
     picked = tuple(m.strip() for m in (text or "").split(",") if m.strip())
     bad = [m for m in picked if m not in allowed]
     if bad:
         raise SystemExit(f"Unknown market(s) {bad}; choose from {sorted(allowed)}.")
     return picked or runner.DEFAULT_MARKETS
+
+
+def _price_confirm_fade(client, tips, stamp=""):
+    """Keep a fade (in-form underdog) MATCH_ODDS tip only if the live price confirms
+    the backed side is a genuine underdog inside the fade band. Fails closed: if the
+    price fetch errors, every fade row is held rather than fired blind.
+    """
+    if not tips:
+        return tips
+    mo_ids = sorted({t.market_id for t in tips if t.market_id})
+    try:
+        books = client.list_market_book(mo_ids)
+    except Exception as exc:  # noqa: BLE001 - no price => don't bet blind
+        print(f"[scout {stamp}] fade price check failed ({exc}); "
+              f"holding all {len(mo_ids)} fade market(s).", file=sys.stderr)
+        return []
+    prices = {str(b.get("marketId")): betfair_markets.best_back_prices(b)
+              for b in (books or [])}
+    kept, dropped = [], []
+    for t in tips:
+        if betfair_markets.confirm_underdog(prices.get(str(t.market_id), {}),
+                                            t.selection_id):
+            kept.append(t)
+        else:
+            dropped.append(t)
+    for t in dropped:
+        print(f"[fade-unconfirmed] {t.event_name} / {t.selection_name} — "
+              "not a genuine underdog in the fade band; held.", file=sys.stderr)
+    if dropped:
+        print(f"[scout {stamp}] held {len(dropped)} unconfirmed fade row(s).",
+              file=sys.stderr)
+    return kept
 
 
 def _price_confirm_match_odds(client, tips, stamp=""):
@@ -540,6 +572,15 @@ def cmd_scout(args) -> int:
                               markets=("match_odds",))
         entries += mo.entries
         skipped += mo.skipped
+    fade_tip_ids = set()
+    if "fade" in markets:
+        # UNPROVEN opt-in play: back the in-form away side vs a struggling home
+        # giant. Tracked by object identity so it's price-confirmed as an UNDERDOG
+        # (confirm_underdog), never as a favourite like the hard-gated MO leg.
+        fade = runner.fade_feed(fixtures, provider=args.provider)
+        entries += fade.entries
+        skipped += fade.skipped
+        fade_tip_ids = {id(e.tip) for e in fade.entries}
     feed = runner.BfbmFeed(entries=entries, skipped=skipped)
 
     # Resolve the real Betfair id trio (EventId + MarketId + SelectionId) so BFBM
@@ -576,10 +617,15 @@ def cmd_scout(args) -> int:
         if held:
             print(f"[scout {stamp}] holding {held} unresolved row(s) out of the feed.",
                   file=sys.stderr)
-        # Price-confirm Match Odds: back ONLY the market's clear favourite, read
-        # live now. Fail closed — an MO row we can't price is held, never fired
-        # blind. (The goals leg is price-triggered in-play by BFBM, not here.)
-        publish_tips = _price_confirm_match_odds(client, publish_tips, stamp)
+        # Price-confirm by leg: the hard-gated Match Odds back must be the market's
+        # clear FAVOURITE; a fade back must be a genuine UNDERDOG in the fade band.
+        # Both fail closed — a row we can't price is held, never fired blind. (The
+        # goals leg is price-triggered in-play by BFBM, not here.)
+        fade_rows = [t for t in publish_tips if id(t) in fade_tip_ids]
+        rest = [t for t in publish_tips if id(t) not in fade_tip_ids]
+        rest = _price_confirm_match_odds(client, rest, stamp)
+        fade_rows = _price_confirm_fade(client, fade_rows, stamp)
+        publish_tips = rest + fade_rows
 
     # Summary reflects what actually fired — not rows held as unresolved or
     # price-unconfirmed — so the Slack/e-mail note never claims a bet we withheld.
@@ -1247,8 +1293,8 @@ def build_parser() -> argparse.ArgumentParser:
                     help="Also feed unders-lean games (off by default)")
     sc.add_argument("--markets", default=os.environ.get("STRING_MARKETS", "goals"),
                     help="Which markets to feed (default $STRING_MARKETS, else goals). "
-                         "Add match_odds for the hard-gated favourite back: "
-                         "--markets goals,match_odds")
+                         "match_odds = hard-gated favourite back; fade = UNPROVEN "
+                         "in-form-underdog back. e.g. --markets goals,match_odds,fade")
     sc.add_argument("--sheet-id", dest="sheet_id",
                     default=os.environ.get("STRING_SHEET_ID"),
                     help="Publish the feed to this Google Sheet id (defaults to $STRING_SHEET_ID)")
